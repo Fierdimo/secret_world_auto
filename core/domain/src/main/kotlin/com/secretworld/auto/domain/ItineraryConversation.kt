@@ -118,7 +118,8 @@ class ItineraryConversation {
                 // Cambiar el orden, la estancia o añadir un sitio: se rehace sin replanificar.
                 // Va antes que la respuesta: "empieza por el castillo" no es empezar.
                 ItineraryRequests.edit(heard, proposal.stops, command.namedPlace())?.let { return reproposed(proposal, it) }
-                if (command.isCommanding()) {
+                // «Vamos» a secas, con una propuesta delante, es empezarla, no ir al sitio en foco.
+                if (command.isCommanding() && !(reply != null && VoiceGrammar.isBareGo(heard))) {
                     state = State.Idle
                     return null
                 }

@@ -365,6 +365,9 @@ object ItineraryRequests {
         "que hacer", "que puedo hacer", "que visitar", "cosa fare", "cosa posso fare", "cosa visitare",
         "what to do", "what can i do", "what to visit", "plan my day", "plan the day", "plan my afternoon",
         "organiza el dia", "organizza la giornata", "aprovechar el dia", "sfruttare la giornata", "make the most of",
+        "plan a trip", "plan a day", "plan an outing", "should i visit", "should i see", "suggest a route", "suggest a tour",
+        "planea un paseo", "planear un paseo", "arma un paseo", "recomiendas visitar", "recomiendas ver", "sugiereme una ruta", "sugiere una ruta", "ruta turistica",
+        "consigli di visitare", "consigli di vedere", "percorso turistico", "giro turistico", "suggeriscimi un percorso", "pianifica una gita",
     )
 
     private val LONGER = listOf(

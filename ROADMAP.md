@@ -93,8 +93,12 @@ reales del coche.
       de sus paradas y del camino, hasta 14 zonas (~55 km).
 - [ ] **Servidores de OpenStreetMap** propios o de pago (teselas, búsqueda y
       rutas): los públicos no aguantan un producto.
-- [ ] **Gramática ampliada** con las frases reales que hoy no se entienden: es lo
-      que sustituye al LLM.
+- [x] **Gramática ampliada, primera vuelta** *(2026‑12‑03)*: unas 260 maneras
+      corrientes de pedir cada orden en inglés, español e italiano
+      (`VoiceParaphraseTest`); 103 no se entendían y ahora sí, sin cambiar lo
+      que ya se entendía. Es lo que sustituye al LLM.
+- [ ] Segunda vuelta con las frases de conductores reales, cuando haya pruebas en
+      coche: el registro `SWVoiceInput` dice qué se oyó.
 - [x] La maniobra de OSRM en bruto («depart right…») fuera de la tarjeta de ruta
       *(2026‑11‑18, `0cbb133`)*: la tarjeta dice solo adónde se va y cuánto falta.
 

@@ -174,12 +174,15 @@ object VoiceGrammar {
         if (words.size == 1 && words.first() in STOP_ALONE) return VoiceCommand.Stop
         // Antes que las búsquedas: "parla italiano" no es buscar comida italiana.
         languageSwitchIn(words)?.let { return VoiceCommand.SwitchLanguage(it) }
-        if (words.hasAny(SKIP)) return VoiceCommand.Skip
+        if (words.hasAny(SKIP) || (words.size == 1 && words.first() in SKIP_ALONE)) return VoiceCommand.Skip
 
         // Un "sí" o un "no" a secas solo tienen sentido como respuesta; con más
         // palabras detrás, lo que cuenta es el resto.
         if (words.size <= 2 && words.hasAny(YES)) return VoiceCommand.Yes
         if (words.size <= 2 && words.hasAny(NO)) return VoiceCommand.No
+        // Tres palabras, si todas son de asentir: «sí por favor», «sì certo».
+        if (words.size <= 3 && words.all { it in YES_WORDS }) return VoiceCommand.Yes
+        if (words.size <= 3 && words.hasExactly(NO.filter { ' ' in it })) return VoiceCommand.No
 
         if (words.hasAny(FORGET_PROFILE)) return VoiceCommand.ForgetProfile
         // Armarlo a mano y añadir, antes que pedir uno: "añade el castillo al
@@ -215,6 +218,8 @@ object VoiceGrammar {
         // Pedir ir a un lugar conocido gana a buscar: "voglio andare a India
         // Catalina" lleva "voglio", que también es verbo de búsqueda, y acababa
         // buscando "andare india catalina" en vez de trazar la ruta.
+        // «Vamos», «andiamo»: al lugar del que se está hablando.
+        if (words.joinToString(" ") in NAVIGATE_ALONE) return VoiceCommand.TakeMeThere(focus)
         val navigate = words.hasAny(NAVIGATE) || words.any { word -> NAVIGATE_STEMS.any(word::startsWith) }
         if (navigate) {
             val named = namedDestination(words)
@@ -230,11 +235,15 @@ object VoiceGrammar {
         }
 
         // Qué se busca y dónde: "un restaurante | en el barrio Las Gaviotas".
+        if (words.hasExactly(NEARBY_FIRST)) return VoiceCommand.WhatIsNearby
+        // «Sono in riserva»: el "in" se tomaría por dónde buscar.
+        if (words.hasExactly(LOW_FUEL)) categoryIn(listOf("fuel"), language)?.let { return VoiceCommand.FindPlaces(it) }
         val (what, area) = splitArea(words, language)
         categoryIn(what, language)?.let { return VoiceCommand.FindPlaces(it, area) }
         // Lo que sigue a "busca" / "voglio" se busca en el mapa, salvo que sea
         // un lugar que ya conocemos: "voglio la India Catalina" es ese sitio.
-        searchedFor(what, language)?.let { query ->
+        // Con verbo de ir, no: «quiero ir ahí» no es buscar «ir ahí».
+        if (!navigate) searchedFor(what, language)?.let { query ->
             if (matches(query, candidates).isEmpty()) return VoiceCommand.FindPlaces(query, area)
         }
         if (words.hasAny(NEARBY)) return VoiceCommand.WhatIsNearby
@@ -666,13 +675,21 @@ object VoiceGrammar {
         "stop", "quiet", "silence", "be quiet", "shut up", "enough",
         "para ya", "para de hablar", "deja de hablar", "cállate", "callate", "silencio", "basta", "detente", "alto", "ya está", "ya esta",
         "zitto", "zitta", "stai zitto", "stai zitta", "taci", "silenzio", "fermati", "smettila",
+        // Pausar la historia es callar: se retoma pidiéndola otra vez.
+        "pause", "hush", "pausa", "smetti di parlare", "basta parlare",
     )
-    private val STOP_ALONE = setOf("para", "parar", "pare", "ferma", "stop")
+    // "Calla" sola: en una frase se confunde con "calle".
+    private val STOP_ALONE = setOf("para", "parar", "pare", "ferma", "stop", "calla")
     private val SKIP = listOf(
         "skip", "not now", "next one", "next place", "next stop", "later",
         "salta", "sáltalo", "saltalo", "siguiente", "ahora no", "pásalo", "pasalo",
         "prossimo", "prossima tappa", "non ora", "non adesso", "più tardi", "passa oltre",
+        "move on", "not interested", "next please",
+        "no me interesa", "sáltate", "saltate", "otro sitio", "otro lugar", "pasa de este",
+        "non mi interessa", "altro posto", "passa al prossimo",
     )
+    /** Solas, saltan; dentro de una frase son otra cosa ("next to", "pass by"). */
+    private val SKIP_ALONE = setOf("next", "pass", "otro", "altro")
     /**
      * Incluye cómo lo oye Whisper: "new by", "newbie" y "near by" son "nearby"
      * dicho en un coche. Medido, no supuesto.
@@ -682,11 +699,27 @@ object VoiceGrammar {
         "around here", "what s around", "whats around", "what is around", "around",
         "cerca", "alrededor", "por aquí", "por aqui", "qué hay aquí", "que hay aqui", "cerca de mí", "cerca de mi",
         "vicino", "qui vicino", "vicino a me", "intorno", "qui intorno", "dintorni", "nei dintorni",
+        "what can i see", "is there to see", "s there to see", "things to see", "anything interesting", "something interesting",
+        "para ver", "puedo ver", "de interesante", "algo interesante", "que ver",
+        "da vedere", "posso vedere", "di interessante", "qualcosa di interessante", "si puo visitare", "posso visitare",
+    )
+    /**
+     * Qué hay alrededor, dicho con palabras que también son búsquedas: «posti
+     * vicini» se tomaba por "poste" (correos) y «lugares cercanos» no casaba con
+     * nada. Se mira antes que las categorías.
+     */
+    private val NEARBY_FIRST = listOf(
+        "places nearby", "places near me", "places around",
+        "lugares cercanos", "sitios cercanos", "lugares cerca", "sitios cerca", "lugares de interes",
+        "posti vicini", "luoghi vicini", "posti qui vicino", "luoghi da vedere", "posti da vedere",
     )
     private val MORE = listOf(
         "tell me more", "more about", "go on", "keep going", "continue",
         "cuéntame más", "cuentame mas", "dime más", "dime mas", "sigue", "continúa", "continua",
         "dimmi di più", "raccontami di più", "di più", "vai avanti", "prosegui",
+        "more details", "keep talking", "what else", "and then", "anything else",
+        "más detalles", "que mas", "y luego", "sigue contando",
+        "più dettagli", "e poi", "cos altro", "che altro", "continua a raccontare",
     )
     private val NAVIGATE = listOf(
         "take me there", "take me to", "navigate", "drive me", "go there", "directions",
@@ -699,7 +732,17 @@ object VoiceGrammar {
         "porta me", "portame", "portarmi", "mi porti", "mi porta", "ci porti", "portaci a",
         "voglio andare", "vorrei andare", "andare a", "andare al", "andare alla", "come si arriva", "raggiungere",
         "naviga", "navigare", "indicazioni", "percorso",
+        "how do i get", "how to get", "get there", "drive there", "drive to", "want to go", "let s go to",
+        "quiero ir", "quisiera ir", "como llegar", "como se llega",
+        "come ci arrivo", "come arrivarci", "come arrivare", "voglio andarci", "andarci", "portamici",
     )
+    private val LOW_FUEL = listOf("in riserva", "la riserva", "on reserve", "en reserva")
+
+    /** Solas, son "vamos allá" con el lugar del que se habla. */
+    /** ¿Es solo «vamos», «andiamo», «let's go»? */
+    fun isBareGo(heard: String): Boolean = normalise(heard) in NAVIGATE_ALONE
+
+    private val NAVIGATE_ALONE = listOf("vamos", "vamonos", "andiamo", "let s go", "lets go", "go", "llevame", "portami")
 
     /**
      * Pedir la historia de un lugar. Con esto un lugar nombrado se cuenta sin
@@ -711,6 +754,9 @@ object VoiceGrammar {
         "told me", "tel me", "tell us",
         "cuéntame", "cuentame", "cuéntamela", "cuentamela", "háblame", "hablame", "qué es", "que es", "quién fue", "quien fue", "historia",
         "raccontami", "raccontamela", "racconta", "parlami", "cos è", "cosa è", "che cos è", "chi era", "storia", "la storia",
+        "want to know", "talk about", "know more about",
+        "quiero saber", "me cuentas", "saber mas de", "saber sobre",
+        "voglio sapere", "mi racconti", "sapere di piu",
     )
 
     /**
@@ -733,7 +779,8 @@ object VoiceGrammar {
      */
     private fun languageSwitchIn(words: List<String>): VoiceLanguage? {
         val language = LANGUAGE_NAMES.entries.firstOrNull { (_, names) -> words.hasAny(names) }?.key ?: return null
-        val asked = words.hasAny(SWITCH_VERBS) || (words.size <= 3 && words.hasAny(LANGUAGE_PREPOSITIONS))
+        val core = words.filterNot { it in POLITE }
+        val asked = words.hasAny(SWITCH_VERBS) || (core.size <= 3 && core.hasAny(LANGUAGE_PREPOSITIONS))
         return language.takeIf { asked }
     }
 
@@ -744,13 +791,14 @@ object VoiceGrammar {
     )
 
     private val SWITCH_VERBS = listOf(
-        "habla", "háblame", "hablame", "hablemos", "cambia", "cambiar", "pasa a", "pon",
-        "parla", "parlami", "parliamo", "cambia lingua", "passa a", "metti",
+        "habla", "háblame", "hablame", "hablemos", "hablar", "cambia", "cambiar", "pasa a", "pon",
+        "parla", "parlami", "parliamo", "parlare", "cambia lingua", "passa a", "passa allo", "passa all", "metti",
         "speak", "talk", "switch", "change", "use",
         "idioma", "lingua", "language",
     )
 
     private val LANGUAGE_PREPOSITIONS = listOf("en", "in")
+    private val POLITE = setOf("please", "por", "favor", "per", "favore")
 
     /** Cuántas opciones se leen en voz alta como mucho: más no se recuerdan. */
     private const val MAX_OPTIONS = 3
@@ -782,6 +830,9 @@ object VoiceGrammar {
         "abbiamo finito", "fine del viaggio", "finisci il viaggio", "basta viaggio",
         "fine percorso", "fine navigazione", "fine del percorso", "stop navigazione", "basta navigazione", "esci dalla navigazione",
         "salir de la ruta", "salir de la navegación", "salir de la navegacion", "parar la ruta", "parar navegación", "parar navegacion",
+        "stop the navigation", "stop guiding", "end the route", "quit navigation", "quit the route", "no longer want to go",
+        "quita la ruta", "quitar la ruta", "deja de guiarme", "ya no quiero ir", "no quiero ir",
+        "ferma la navigazione", "togli il percorso", "smetti di guidarmi", "non voglio piu andare", "non voglio andare",
     )
 
     private val START_ITINERARY = listOf(
@@ -809,8 +860,14 @@ object VoiceGrammar {
     private val YES = listOf(
         "yes", "yeah", "sure", "okay", "ok", "please", "sí", "si", "vale", "claro", "dale", "bueno", "de acuerdo", "por favor",
         "certo", "va bene", "d'accordo", "perfetto", "volentieri", "per favore", "sì grazie",
+        "yep", "alright", "all right", "go ahead", "of course", "por supuesto", "venga", "listo", "hagale", "claro que si",
+        "certamente", "va benissimo", "vai pure", "ok vai", "senz altro",
     )
-    private val NO = listOf("no", "nope", "nah", "déjalo", "dejalo", "no gracias", "no thanks", "no grazie", "lascia stare", "lascia perdere")
+    /** Las palabras sueltas de [YES], para frases como «sí por favor». */
+    private val YES_WORDS: Set<String> by lazy { YES.flatMap { normalise(it).split(' ') }.toSet() + setOf("certo", "claro", "please", "thanks", "gracias", "grazie") }
+
+    private val NO = listOf("no", "nope", "nah", "déjalo", "dejalo", "no gracias", "no thanks", "no grazie", "lascia stare", "lascia perdere",
+        "not really", "never mind", "no way", "para nada", "olvidalo", "mejor no", "meglio di no", "per niente", "lascia")
 
     /**
      * Una categoría que se pide por su nombre corriente.
@@ -852,10 +909,10 @@ object VoiceGrammar {
         Category(listOf("comer", "comida", "hambre", "restaurante", "restaurantes", "almorzar", "cenar", "desayunar", "eat", "food", "hungry", "restaurant", "restaurants", "lunch", "dinner", "breakfast", "mangiare", "cibo", "fame", "ristorante", "ristoranti", "pranzo", "pranzare", "cena", "cenare", "colazione", "trattoria", "osteria"), "restaurante", "ristorante", "restaurant"),
         Category(listOf("bar", "bares", "cerveza", "copa", "copas", "beer", "drink", "drinks", "pub", "birra", "aperitivo", "bere"), "bar", "bar", "bar"),
         Category(listOf("café", "cafe", "cafetería", "cafeteria", "coffee", "caffè", "caffetteria", "cappuccino"), "café", "caffè", "cafe"),
-        Category(listOf("gasolina", "gasolinera", "combustible", "tanquear", "echar gasolina", "gas station", "fuel", "petrol", "benzina", "benzinaio", "distributore", "carburante", "rifornimento"), "gasolinera", "distributore di benzina", "gas_station"),
-        Category(listOf("parquear", "parqueadero", "aparcar", "aparcamiento", "estacionar", "parking", "park the car", "parcheggio", "parcheggiare", "posteggio"), "parqueadero", "parcheggio", "parking_lot"),
+        Category(listOf("gasolina", "gasolinera", "combustible", "tanquear", "echar gasolina", "gas station", "fuel", "petrol", "gas", "fill up", "refuel", "in riserva", "rifornimento", "benzina", "benzinaio", "distributore", "carburante", "rifornimento"), "gasolinera", "distributore di benzina", "gas_station"),
+        Category(listOf("parquear", "parqueadero", "aparcar", "aparcamiento", "estacionar", "parking", "park the car", "to park", "can i park", "aparco", "parqueo", "parcheggio", "parcheggiare", "posteggio"), "parqueadero", "parcheggio", "parking_lot"),
         Category(listOf("farmacia", "droguería", "drogueria", "pharmacy", "drugstore"), "farmacia", "farmacia", "pharmacy"),
-        Category(listOf("cajero", "banco", "atm", "bank", "bancomat", "banca"), "cajero automático", "bancomat", "atm"),
+        Category(listOf("cajero", "banco", "atm", "bank", "bancomat", "banca", "cash", "get money", "withdraw", "sacar dinero", "sacar plata", "plata", "efectivo", "prelevare", "prelievo", "servono contanti", "prendere contanti"), "cajero automático", "bancomat", "atm"),
         Category(listOf("supermercado", "mercado", "supermarket", "grocery", "supermercato", "alimentari"), "supermercado", "supermercato", "supermarket"),
         Category(listOf("hotel", "hoteles", "dormir", "hostal", "albergo", "dormire", "alloggio", "alojamiento", "alojamientos", "hospedaje", "posada", "accommodation", "lodging", "pernottare"), "hotel", "hotel", "hotel"),
         Category(listOf("hospital", "urgencias", "clínica", "clinica", "emergency", "ospedale", "pronto soccorso"), "hospital", "ospedale", "hospital"),
