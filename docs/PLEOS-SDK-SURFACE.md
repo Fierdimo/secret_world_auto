@@ -1,5 +1,31 @@
 # La superficie real del SDK de Pleos
 
+## Estado a diciembre de 2026
+
+Desde noviembre, **la app usa solo los SDK oficiales** del Maven público de Pleos
+(`https://nexus-playground.pleos.ai/repository/maven-releases/`, sin
+credenciales). Lo que se cuenta a partir de la siguiente sección se midió antes de
+que existieran y queda como historia.
+
+| Pieza | Cómo la usa la app | Notas |
+|---|---|---|
+| Navegación | **NaviHelper 3.0.5** | `NAVI_ROUTE` y `NAVI_ROUTE_SEARCH`, *Ready to Use*. Ruta, cancelación y eventos de llegada y error |
+| Voz | **TextToSpeech 3.3.1**, `ON_DEVICE`, en inglés y español | *Coming Soon* en el portal, pero funciona en el emulador v2.1.0. En italiano, la voz propia |
+| Escucha | Propia (sherpa‑onnx). **SpeechToText 3.3.1** está integrado, sin usarse en la variante `pleos` | *Coming Soon*. Funciona en el emulador, con frases incompletas si hay ruido |
+| LLM | **Ninguno** | Pleos retiró su SDK en la v2.1.0 y la imagen lo trae desactivado. Alternativa: Gleo Interface |
+| Vehículo | Android Automotive estándar: restricciones de interfaz, `GEAR_SELECTION`, `PERF_VEHICLE_SPEED` | El Vehicle SDK de Pleos para terceros (2.3.x) no da velocidad (se retiró en la 2.3.1) ni marcha |
+
+**Retirado del código el 3 de diciembre de 2026**: los clientes hechos a mano a
+partir del bytecode de la caas, el del LLM (`IOnDeviceLLM`) y el de la voz
+(`ITtsOnDeviceStream`), y con ellos el permiso `LLM_SERVICE`. La licencia del SDK
+(cláusula 3.4) prohíbe descompilarlo, y ya no hacían falta: el LLM no existe y la
+voz va por su SDK. El cliente manual de navegación ya se había sustituido por
+NaviHelper. Las secciones de abajo que los describen son historia.
+
+Medidas del emulador oficial en [PLEOS-EMULATOR-V210.md](PLEOS-EMULATOR-V210.md).
+
+---
+
 Medido sobre el emulador `Pleos_Connect_v2.1.5` el 2026‑09‑03, cruzando el portal
 de Playground con lo que declara la propia imagen. Complementa
 [../spikes/probe/RESULTS.md](../spikes/probe/RESULTS.md), que midió las APIs

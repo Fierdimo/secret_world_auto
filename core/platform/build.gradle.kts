@@ -9,6 +9,10 @@ android {
     defaultConfig {
         minSdk = libs.versions.minSdk.get().toInt()
     }
+
+    // Las API del coche de Android Automotive (CarVehicleSource). Las da el
+    // sistema: en un móvil no existen y la app sigue con el GPS.
+    useLibrary("android.car")
 }
 
 dependencies {

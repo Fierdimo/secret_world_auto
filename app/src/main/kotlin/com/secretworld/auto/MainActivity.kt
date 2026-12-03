@@ -76,6 +76,7 @@ import com.secretworld.auto.core.data.OsmPlaceSearch
 import com.secretworld.auto.core.data.OsmRouter
 import com.secretworld.auto.core.platform.NetworkWatcher
 import com.secretworld.auto.domain.PlaceSearch
+import com.secretworld.auto.core.platform.CarVehicleSource
 import com.secretworld.auto.core.platform.DeviceVehicleSource
 import com.secretworld.auto.core.platform.SimulatedVehicleSource
 import com.secretworld.auto.core.platform.VehicleSource
@@ -160,7 +161,6 @@ import com.secretworld.auto.feature.voice.NarrationController
 import com.secretworld.auto.feature.voice.OnDeviceVoiceInput
 import com.secretworld.auto.feature.voice.PleosCaas
 import com.secretworld.auto.feature.voice.PleosCredentials
-import com.secretworld.auto.feature.voice.PleosLanguageModel
 import com.secretworld.auto.feature.voice.PleosSpeaker
 import com.secretworld.auto.feature.voice.PleosVoiceInput
 import com.secretworld.auto.feature.voice.SystemVoiceInput
@@ -197,6 +197,9 @@ class MainActivity : ComponentActivity() {
      */
     private val simulated = SimulatedVehicleSource(ROME, headingDegrees = 20.0)
     private var device: DeviceVehicleSource? = null
+
+    /** En un coche: la posición del GPS con la velocidad, la marcha y las restricciones del propio coche. */
+    private var car: CarVehicleSource? = null
     private val source = MutableStateFlow<VehicleSource>(simulated)
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -382,6 +385,9 @@ class MainActivity : ComponentActivity() {
     /** El navegador de Pleos, si este coche lo tiene. */
     private val pleosNavigation by lazy { PleosNavigation(applicationContext) }
 
+    /** El último sitio pedido al navegador de Pleos, para decir cuál falló si no encuentra ruta. */
+    private var pleosTarget: Place? = null
+
     /** La ruta en curso y su guía. `null` cuando no se navega. */
     private val activeRoute = MutableStateFlow<Route?>(null)
     private var guide: NavigationGuide? = null
@@ -420,6 +426,8 @@ class MainActivity : ComponentActivity() {
         // Ya concedido: si iba con la posición real y no llegó a seguirla —la
         // ubicación del sistema estaba apagada—, se vuelve a intentar al volver.
         if (location && source.value === device) device?.start()
+        // En el coche, también la velocidad, si su permiso acaba de concederse.
+        if (location && source.value === car) car?.start()
         locationGranted.value = location
         micGranted.value = isGranted(Manifest.permission.RECORD_AUDIO)
         // La escucha también se apaga en onStop; al volver hay que encenderla.
@@ -527,9 +535,6 @@ class MainActivity : ComponentActivity() {
     private var onDevice: OnDeviceVoiceInput? = null
     private var gemma: GemmaLanguageModel? = null
 
-    /** El LLM de la plataforma, en la versión para Pleos. */
-    private var pleosLlm: PleosLanguageModel? = null
-
     /** Las credenciales de *My Project* en Pleos, si se compiló con ellas. */
     private val pleosCredentials: PleosCredentials? by lazy {
         PleosCredentials.of(BuildConfig.PLEOS_CLIENT_ID, BuildConfig.PLEOS_CLIENT_SECRET)
@@ -624,6 +629,7 @@ class MainActivity : ComponentActivity() {
         val missing = buildList {
             if (LOCATION.none(::isGranted)) addAll(LOCATION)
             if (!isGranted(Manifest.permission.RECORD_AUDIO)) add(Manifest.permission.RECORD_AUDIO)
+            if (CarVehicleSource.available(this@MainActivity) && !isGranted(CarVehicleSource.SPEED_PERMISSION)) add(CarVehicleSource.SPEED_PERMISSION)
         }
         if (missing.isNotEmpty()) askForPermissions.launch(missing.toTypedArray())
         // La voz se monta antes que la narración: si hay modelo de lenguaje, la
@@ -637,6 +643,27 @@ class MainActivity : ComponentActivity() {
             language,
             speaker = if (speaksWithPleos(language)) PleosSpeaker(this, pleosCredentials) else null,
         )
+        // Lo que cuenta el navegador de Pleos de la ruta que le pedimos.
+        if (pleosNavigation.available) {
+            lifecycleScope.launch {
+                pleosNavigation.updates.collect { event ->
+                    when (event) {
+                        // Llegar a una parada del itinerario, aunque el GPS aún no lo vea.
+                        PleosNavigation.Event.Arrived -> if (tour.value != null) arriveAtStop(memory.listed)
+                        is PleosNavigation.Event.Failed -> {
+                            val place = pleosTarget ?: return@collect
+                            if (!externalRouteOpen) return@collect
+                            externalRouteOpen = false
+                            pleosTarget = null
+                            val c = Phrasebook.Context(vehicle.state.value.position, memory.listed, memory, language)
+                            val reply = Phrasebook.navigatorCannotRoute(c, place)
+                            lateReply.value = reply
+                            narration.say(reply)
+                        }
+                    }
+                }
+            }
+        }
         if (narration.speaksLive) {
             // Sin voz no hay conversación: la escucha se apaga y la app se usa tocando.
             narration.probe(getString(com.secretworld.auto.feature.discover.R.string.brand))
@@ -2318,7 +2345,7 @@ class MainActivity : ComponentActivity() {
         // Una palabra suelta no se le pregunta: "para" llegó a leerse como
         // "guárdalo" y, ya guardado, arrancó la ruta.
         if (heard.trim().split(Regex("\\s+")).size < MODEL_MIN_WORDS) return false
-        val model: com.secretworld.auto.domain.LanguageModel = (gemma ?: pleosLlm)?.takeIf { it.ready } ?: return false
+        val model: com.secretworld.auto.domain.LanguageModel = gemma?.takeIf { it.ready } ?: return false
         itinerary.restore(pending)
         lifecycleScope.launch {
             val heardAs = try {
@@ -2539,11 +2566,20 @@ class MainActivity : ComponentActivity() {
      * historia (SPEC §2.4). Sin historia que contar, se sigue.
      */
     private fun checkTourArrival(around: List<Place>) {
+        val stop = tour.value?.current ?: return
+        if (vehicle.state.value.position.distanceTo(stop.position) > ARRIVAL_METERS) return
+        arriveAtStop(around)
+    }
+
+    /**
+     * Se ha llegado a la parada en curso: lo dice el GPS (a [ARRIVAL_METERS]) o
+     * el navegador del coche. Lo que llegue primero; el otro ya no repite.
+     */
+    private fun arriveAtStop(around: List<Place>) {
         val current = tour.value ?: return
         val stop = current.current
         if (arrivedAt == stop.id) return
         val here = vehicle.state.value.position
-        if (here.distanceTo(stop.position) > ARRIVAL_METERS) return
         arrivedAt = stop.id
         profiles.update { it.visited(listOf(stop)) }
         val c = Phrasebook.Context(here, around, memory, language)
@@ -2834,6 +2870,7 @@ class MainActivity : ComponentActivity() {
             // lado, sin ventana flotante.
             if (pleosNavigation.available) {
                 externalRouteOpen = true
+                pleosTarget = place
                 endNavigation()
                 // La repetición del primer pedido puede tardar: no se espera aquí.
                 launch { if (!pleosNavigation.open(place)) externalRouteOpen = false }
@@ -2890,8 +2927,14 @@ class MainActivity : ComponentActivity() {
     /** Pasa del simulador a la posición real del dispositivo. */
     private fun useDeviceLocation() {
         val real = device ?: DeviceVehicleSource(this, ROME).also { device = it }
-        real.start()
-        source.value = real
+        if (CarVehicleSource.available(this)) {
+            val inCar = car ?: CarVehicleSource(this, real, lifecycleScope).also { car = it }
+            inCar.start()
+            source.value = inCar
+        } else {
+            real.start()
+            source.value = real
+        }
     }
 
     /**
@@ -2970,8 +3013,9 @@ class MainActivity : ComponentActivity() {
      * y habla con su `TextToSpeech` ([PleosSpeaker], en el [NarrationController]).
      * Sin la caas, el reconocedor estándar de Android, si lo hay.
      *
-     * Lo que la gramática no entiende va al LLM de la caas, si contesta: Pleos
-     * retiró su SDK en la v2.1.0 (docs/PLEOS-WATERFALL-PC.md).
+     * **Sin LLM**: Pleos retiró su SDK en la v2.1.0 y su imagen lo trae
+     * desactivado. Lo que la gramática no entiende se contesta con "no te
+     * entendí" (docs/PLEOS-EMULATOR-V210.md).
      */
     private fun setUpPleosVoice() {
         val caas = PleosCaas.installed(this)
@@ -2983,14 +3027,7 @@ class MainActivity : ComponentActivity() {
             else -> NoVoiceInput(language)
         }
         handsFree = HandsFree(voiceInput, lifecycleScope)
-        val llm = PleosLanguageModel(this).also { pleosLlm = it }
-        resolver = LayeredIntentResolver(
-            grammar = grammar,
-            fallback = LlmIntentResolver(llm, position = { vehicle.state.value.position }, language = language) {
-                Log.e("SWVoice", "el LLM de Pleos no contestó", it)
-            },
-        )
-        llm.load()
+        resolver = LayeredIntentResolver(grammar = grammar, fallback = null)
         // Para quien lo pruebe: qué escucha se usa, en qué modo y qué caas hay.
         Log.i(
             "SWPleos",
@@ -3163,6 +3200,7 @@ class MainActivity : ComponentActivity() {
         runCatching { unregisterReceiver(sayReceiver) }
         network.stop()
         super.onDestroy()
+        car?.stop()
         device?.stop()
         onDevice?.release()
         narration.release()
@@ -3170,7 +3208,6 @@ class MainActivity : ComponentActivity() {
         // queda cargado para la actividad nueva.
         if (isFinishing) gemma?.release()
         (voiceInput as? PleosVoiceInput)?.release()
-        pleosLlm?.release()
         pleosNavigation.release()
     }
 

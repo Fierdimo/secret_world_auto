@@ -117,6 +117,28 @@ emulator:
 - The same interface has `SetNumberPins` and `ClearNumberPins`, which may be
   the way to put our numbered stops on its map. Not tried yet.
 
+**Update, 3 December 2026: the official NaviHelper library (3.0.5) is now
+published and in use**, so the hand-made connection above is gone. On the
+official emulator (v2.1.0) the whole flow works, **but only in South Korea**:
+
+- The navigation app receives the destination, calculates the route and starts
+  turn-by-turn guidance. Secret World receives its events: route started,
+  navigation status, route state, driving info, route cancelled and errors.
+- Starting a route takes 9–14 seconds, while the navigation app shows the route
+  options with a countdown. Secret World only sends the request again if it hears
+  nothing for 20 seconds; sending it again earlier restarted the route.
+- Outside South Korea (Rome, Cartagena) the navigation app answers with a route
+  search error. Secret World now tells the driver that the car's navigation
+  couldn't find a route.
+- When the navigation app reports arriving at the destination, Secret World
+  treats it as arriving at the itinerary stop. This could not be tested yet: the
+  emulator's position is fixed in Korea, so a trip cannot be simulated.
+- `poiId` can be empty. Bringing the navigation app to the front with the
+  library needs a permission we don't have (`NAVI_CUSTOM_MAP`), so Secret World
+  opens it directly.
+
+Details in [PLEOS-EMULATOR-V210.md](PLEOS-EMULATOR-V210.md) (Spanish).
+
 One thing I found that contradicts common advice online: Pleos's navigation does
 **not** respond to the standard Android "open this location" request (`geo:`),
 and the Google Maps link format does not apply. The hand-over has to go through
@@ -240,11 +262,15 @@ What changes for the car:
 
 ## Next steps
 
-1. Build the split-screen demo for clients, on the current version.
+1. ~~Build the split-screen demo for clients.~~ *Done on the Pleos emulator
+   instead: the navigation app takes the large slot and Secret World the small
+   one, with a real route in Korea.*
 2. Check how the OpenStreetMap map runs on real Pleos hardware, and choose a
    server or provider for the product.
 3. Adapt the layout to a panel next to the navigation, starting from the
    current left-hand panel. *Started: it already fits Pleos's large and small
    slots.*
-4. When I have an x86_64 PC, run the Connect Waterfall emulator to check split
-   screen, markers on Pleos's map and the hand-over through NaviHelper.
+4. ~~Run the Connect Waterfall emulator.~~ *Not needed: the official v2.1.0
+   emulator runs on the Mac and covers the hand-over through NaviHelper.*
+5. Confirm the "arrived" event and map coverage outside Korea, on a real car or
+   with an answer from Hyundai/42dot.

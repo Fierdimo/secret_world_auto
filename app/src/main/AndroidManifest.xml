@@ -13,6 +13,11 @@
     <uses-permission android:name="pleos.car.permission.NAVI_ROUTE_SEARCH" />
     <!-- Ni CAR_INFO ni CAR_DRIVE: no se usan, y uno no aprobado hace fallar la revisión. -->
 
+    <!-- Android Automotive estándar: la velocidad (se pide al usarla) y la marcha
+         (se concede al instalar), para saber si se conduce. Ver CarVehicleSource. -->
+    <uses-permission android:name="android.car.permission.CAR_SPEED" />
+    <uses-permission android:name="android.car.permission.CAR_POWERTRAIN" />
+
     <!--
         Desde Android 11 una app solo ve los servicios que declara. Sin esto,
         SpeechRecognizer.isRecognitionAvailable() responde false aunque el

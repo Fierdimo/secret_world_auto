@@ -1,5 +1,10 @@
 # Connect Waterfall en un PC, y lo que dice la documentación oficial
 
+> **Superado.** El siguiente paso que proponía este documento —probar el emulador
+> oficial v2.1.0 en el Mac— se hizo el 24 y 25 de noviembre, y es ahora el de
+> referencia: ver [PLEOS-EMULATOR-V210.md](PLEOS-EMULATOR-V210.md). Waterfall ya
+> no hace falta. Se conserva como historia.
+
 24 de noviembre de 2026
 
 Se probó la imagen **Connect Waterfall** (x86_64) en un PC con Linux para saber si

@@ -92,3 +92,16 @@ data class VehicleState(
 }
 
 enum class DrivingMode { PARKED, DRIVING }
+
+/**
+ * Si el coche está detenido, con lo que se sepa, en este orden: lo que dice el
+ * sistema —que pida o no una interfaz para conducir, la señal de las normas de
+ * distracción—, si no la marcha, y si no el GPS.
+ */
+object DrivingSignals {
+    fun parked(interfaceRestricted: Boolean?, inPark: Boolean?, gpsParked: Boolean): Boolean = when {
+        interfaceRestricted != null -> !interfaceRestricted
+        inPark != null -> inPark
+        else -> gpsParked
+    }
+}

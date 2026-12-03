@@ -362,6 +362,16 @@ object Phrasebook {
 
     fun routeEnded(c: Context): String = c.say(en = "Route ended.", es = "Ruta terminada.", it = "Percorso terminato.")
 
+    /** El navegador del coche no pudo calcular la ruta: lejos, fuera de su mapa o sin servicio. */
+    fun navigatorCannotRoute(c: Context, place: Place): String {
+        val name = shortName(place)
+        return c.say(
+            en = "The car's navigation couldn't find a route to $name.",
+            es = "La navegación del coche no encontró una ruta hasta $name.",
+            it = "La navigazione dell'auto non ha trovato un percorso per $name.",
+        )
+    }
+
     /** No hay historia en este idioma, pero se puede traducir: se pregunta, que tarda. */
     fun offerTranslation(c: Context, place: Place): String {
         val name = shortName(place)

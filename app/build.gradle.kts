@@ -133,7 +133,7 @@ dependencies {
     "benchImplementation"(libs.maplibre)
     "demoImplementation"(libs.maplibre)
     "pleosImplementation"(libs.maplibre)
-    // Para la pantalla de verificación (PleosCheckActivity), que los usa tal cual.
+    // Para la pantalla de verificación (PleosCheckActivity), solo en la build de pruebas.
     "pleosImplementation"(libs.pleos.tts)
     "pleosImplementation"(libs.pleos.stt)
 

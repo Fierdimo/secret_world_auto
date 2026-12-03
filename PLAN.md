@@ -1,6 +1,12 @@
 # PLAN — arquitectura e implementación
 
-Cómo se construye lo descrito en [SPEC.md](SPEC.md). Versión 0.2.
+Cómo se construye lo descrito en [SPEC.md](SPEC.md). Versión 0.3.
+
+> Cambios respecto a 0.2 (2026‑12‑03): la capa de plataforma usa ya los SDK
+> oficiales de Pleos (NaviHelper, TextToSpeech, SpeechToText) y, para el
+> vehículo, la vía estándar de Android Automotive. Sin LLM de la plataforma. Se
+> actualizan los riesgos con lo medido en el emulador oficial
+> ([docs/PLEOS-EMULATOR-V210.md](docs/PLEOS-EMULATOR-V210.md)).
 
 > Cambios respecto a 0.1: se adopta el marco de **Automotive Core** propuesto por
 > Antonio. Se corrige el reparto cliente/servidor (la sincronización y la caché
@@ -63,8 +69,8 @@ pagados. El orden y sus razones están en
 │  SecretWorldApi (Retrofit) · Room · caché de audio · DataStore│
 ├───────────────────────────────────────────────────────────────┤
 │  :core:platform — la ÚNICA capa que conoce Pleos              │
-│  Vehicle · NaviHelper · TextToSpeech · SpeechToText           │
-│  Fused Location · (ADAS) · Payments                           │
+│  Vehículo (AAOS) · NaviHelper · TextToSpeech · SpeechToText   │
+│  Ubicación · (ADAS) · Payments                                │
 └───────────────────────────────────────────────────────────────┘
 ```
 
@@ -82,7 +88,13 @@ pagados. El orden y sus razones están en
 | `:app` | Ensamblado, manifest automotive, DI | Sí | No |
 
 `:core:platform` existe para dos cosas: aislar a Pleos y ser **falsificable**.
-Sin un doble de Vehicle SDK y Fused Location no hay desarrollo posible sin coche.
+Sin un doble del vehículo y de la ubicación no hay desarrollo posible sin coche.
+
+El vehículo no va por el Vehicle SDK de Pleos: la versión para terceros (2.3.x)
+no da velocidad ni marcha. `CarVehicleSource` lee las **restricciones de
+interfaz**, `GEAR_SELECTION` y `PERF_VEHICLE_SPEED` de Android Automotive, y la
+posición del GPS. NaviHelper, la voz y la escucha de Pleos sí van por sus SDK, en
+`:app` y `:feature:voice`.
 
 ## 4. Reparto cliente/servidor
 
@@ -141,27 +153,24 @@ optimizaciones posteriores a la v1.
 
 ## 7. Riesgos técnicos
 
-| Riesgo | Impacto | Mitigación |
+| Riesgo | Impacto | Estado y mitigación |
 |---|---|---|
-| **El STT debe pasar por su asistente Gleo** en vez de por nuestro SDK | Alto | Verificar en el primer spike. Si es así, el vocabulario queda limitado a lo que expongan y el producto cambia |
-| El TTS del vehículo no cubre nuestros idiomas o suena mal | Alto | Spike de calidad temprano. Alternativa: audio pre-generado en CDN |
+| **Cobertura de navegación**: el navegador de Pleos solo calcula rutas en Corea | Alto | Preguntado a 42dot. Si no hay rutas en nuestros mercados, decide el mercado de lanzamiento |
+| **Sin LLM**: Pleos lo retiró y el propio no cabe ni contesta a tiempo en gama baja | Alto | La gramática atiende las órdenes; Gleo Interface o un modelo en la nube para lo demás, según 42dot |
+| **Voz y escucha de Pleos sin publicar** (*Coming Soon*) | Medio | Funcionan en el emulador. Voz propia en italiano; escucha propia en todos los idiomas mientras tanto |
 | Su política de tienda exige pasar por su pasarela | Alto | Consulta a Pleos antes de nada. Cambia el modelo de acceso y sí tocaría backend |
-| Permisos no aprobados | Alto | Lista cerrada y pre-aprobada en fase 0. Undeclared = rechazo |
-| Licencia de mapas embebida | Medio | El mapa solo hace falta en modo detenido. Evaluar el nativo del vehículo antes que embeber |
-| Audio cortado al abrirse otra app en pantalla partida | Medio | Verificar en spike: su ventana muestra una o dos apps |
-| Fragmentación de pantallas | Medio | Diseño responsive con breakpoints para Connect-S, W y WF, en landscape y portrait |
+| Permisos no aprobados | Alto | Lista cerrada: `NAVI_ROUTE`, `NAVI_ROUTE_SEARCH`, `TTS_SERVICE`, `STT_SERVICE` y los de AAOS para velocidad y marcha. Fuera `LLM_SERVICE`, `CAR_INFO` y `CAR_DRIVE` |
+| **Tamaño del APK**: 356 MB, sobre todo reconocedores | Medio | Preguntado el límite. Con la escucha de Pleos bajaría unos 103 MB |
+| Sin hardware real: no se puede probar en marcha | Medio | Pedido un coche o devbox |
+| Fragmentación de pantallas | Medio | Diseño adaptable, probado en los dos huecos de la v2.1.5 y en 2560 × 1440 |
 | Densidad de catálogo en carretera | Medio | Medir kilómetros con cobertura antes de prometer acompañamiento continuo |
 
 ## 8. Entorno
 
-Android Studio, **API 28 mínimo**, **Gradle 8.0+**, Kotlin. Emulador de Pleos
-Connect en **cold boot** (VHAL no funciona con quick boot). El `config.ini` que
-entrega el fabricante con la imagen arm64 ya trae `fastboot.forceColdBoot = yes`,
-así que no hay nada que ajustar.
-
-El emulador arm64 de Pleos Connect (AAOS 14, API 34, vendor 42dot) funciona en
-local desde el 2026‑09‑03. Detalle de instalación, perfiles de pantalla e
-inventario de paquetes del sistema en [SETUP.md](SETUP.md).
+Android Studio, **API 28 mínimo**, Kotlin, JDK 21. Emulador oficial **Pleos
+Connect v2.1.0** (AAOS 14, API 34, arm64) en **cold boot**, con DNS público y el
+micrófono del Mac activado: ver [docs/PLEOS-EMULATOR-V210.md](docs/PLEOS-EMULATOR-V210.md)
+y, para quien pruebe desde fuera, [docs/PLEOS-TEST.md](docs/PLEOS-TEST.md).
 
 CI: build de APK y tests de `:core:domain`, que al ser Kotlin puro se prueba sin
 dispositivo. Repositorio propio; el único punto de contacto con `secret_world`

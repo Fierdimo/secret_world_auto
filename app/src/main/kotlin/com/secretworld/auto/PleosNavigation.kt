@@ -12,6 +12,9 @@ import android.util.Log
 import com.secretworld.auto.domain.Place
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -28,6 +31,15 @@ class PleosNavigation(private val context: Context) {
 
     /** Se completa con la primera noticia del navegador tras pedirle una ruta. */
     @Volatile private var answered = CompletableDeferred<Unit>()
+
+    /** Lo que el navegador cuenta de la ruta que le pedimos: si llegó o si no pudo. */
+    sealed interface Event {
+        data object Arrived : Event
+        data class Failed(val code: NaviErrorCode) : Event
+    }
+
+    private val _updates = MutableSharedFlow<Event>(extraBufferCapacity = 8)
+    val updates: SharedFlow<Event> = _updates.asSharedFlow()
 
     private val events = object : NaviHelperEventListener {
         override fun onRouteStarted(info: ai.pleos.playground.navi.data.RouteStartInfo) {
@@ -52,6 +64,15 @@ class PleosNavigation(private val context: Context) {
         override fun onError(code: NaviErrorCode) {
             answered.complete(Unit)
             Log.w(TAG, "el navegador no pudo: $code")
+            _updates.tryEmit(Event.Failed(code))
+        }
+
+        // Cancelada no se cuenta como fin: el navegador la manda también al
+        // sustituir una ruta por otra, justo antes de empezar la nueva.
+
+        override fun onDestinationArrived(info: ai.pleos.playground.navi.data.DestinationArrivedInfo) {
+            Log.i(TAG, "llegada al destino")
+            _updates.tryEmit(Event.Arrived)
         }
     }
 

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      Solo en la build de pruebas (pleosDebug), nunca en la que se publica:
+      Pleos check verifica por separado la voz, la escucha y la navegación de la
+      plataforma, con el error exacto de cada una. Ver docs/PLEOS-TEST.md.
+    -->
+    <application>
+        <activity
+            android:name="com.secretworld.auto.PleosCheckActivity"
+            android:exported="true"
+            android:label="Pleos check"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|locale|layoutDirection|fontScale"
+            android:launchMode="singleTop"
+            android:taskAffinity="com.secretworld.auto.pleos.check"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

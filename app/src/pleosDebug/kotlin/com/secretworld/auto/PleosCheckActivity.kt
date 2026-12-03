@@ -28,8 +28,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import com.secretworld.auto.feature.voice.PleosCaas
 import com.secretworld.auto.feature.voice.PleosCredentials
-import com.secretworld.auto.feature.voice.PleosLanguageModel
-import com.secretworld.auto.feature.voice.PleosRawTts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -51,7 +49,7 @@ import ai.pleos.playground.tts.listener.OnInitializeListener as TtsInit
 import ai.pleos.playground.tts.listener.OnServerConnectionListener as TtsServer
 
 /**
- * Verifica por separado lo que da la plataforma: TTS, STT, LLM y navegación.
+ * Verifica por separado lo que da la plataforma: TTS, STT y navegación.
  * En la app el fallo de uno tapa a los demás —sin voz se apaga la escucha—;
  * aquí cada uno se prueba solo, con su error tal cual. Todo queda también en
  * el registro, con la etiqueta SWCheck.
@@ -76,7 +74,7 @@ class PleosCheckActivity : Activity() {
         }
         scroll = ScrollView(this).apply { addView(output) }
         val buttons = LinearLayout(this).apply {
-            listOf("ALL" to "all", "TTS" to "tts", "STT" to "stt", "LLM" to "llm", "NAV" to "nav", "OWN" to "own").forEach { (label, key) ->
+            listOf("ALL" to "all", "TTS" to "tts", "STT" to "stt", "NAV" to "nav", "OWN" to "own").forEach { (label, key) ->
                 addView(
                     Button(this@PleosCheckActivity).apply {
                         text = label
@@ -134,7 +132,7 @@ class PleosCheckActivity : Activity() {
         val recognizers = packageManager.queryIntentServices(Intent(android.speech.RecognitionService.SERVICE_INTERFACE), 0)
             .joinToString { it.serviceInfo.packageName }
         say("system recognizers: ${recognizers.ifEmpty { "none" }}")
-        listOf("TTS_SERVICE", "STT_SERVICE", "LLM_SERVICE", "NAVI_ROUTE", "NAVI_ROUTE_SEARCH").forEach { name ->
+        listOf("TTS_SERVICE", "STT_SERVICE", "NAVI_ROUTE", "NAVI_ROUTE_SEARCH").forEach { name ->
             val granted = checkSelfPermission("pleos.car.permission.$name") == PackageManager.PERMISSION_GRANTED
             say("permission $name: ${if (granted) "granted" else "NOT granted"}")
         }
@@ -162,10 +160,7 @@ class PleosCheckActivity : Activity() {
                 // El coreano, primero: es el control. Si ni él suena, falla la voz, no el idioma.
                 listOf("ko-KR" to "안녕하세요. 테스트입니다.", "en-US" to "Hello, this is a test.", "es-US" to "Hola, esto es una prueba.")
                     .forEach { (tag, text) ->
-                        step("TTS sdk $tag") { tts(tag, text) }
-                        step("TTS raw $tag") {
-                            PleosRawTts(this@PleosCheckActivity).speak(text, tag, TTS_START_MS, TTS_END_MS) { say("tts raw $it") }
-                        }
+                        step("TTS $tag") { tts(tag, text) }
                     }
             }
             if (what == "stt" || what == "all") {
@@ -173,7 +168,6 @@ class PleosCheckActivity : Activity() {
                 step("STT sdk es-US") { sttSdk("es-US") }
                 step("STT system en-US") { sttSystem("en-US") }
             }
-            if (what == "llm" || what == "all") step("LLM") { llm() }
             if (what == "nav" || what == "all") step("NAV") { nav() }
             if (what == "own") {
                 step("OWN it media") { own(android.media.AudioAttributes.USAGE_MEDIA) }
@@ -314,27 +308,6 @@ class PleosCheckActivity : Activity() {
         }
     }
 
-    private suspend fun llm(): String {
-        // Cada trozo llega como un mensaje: se enseñan los primeros.
-        var messages = 0
-        val model = PleosLanguageModel(this, probeTimeoutMs = LLM_MS, timeoutMs = LLM_MS) { cmd, data ->
-            if (messages++ < 12) say("llm $cmd ${data.replace('\n', ' ').take(80)}")
-        }
-        try {
-            model.load()
-            val ready = withTimeoutOrNull(LLM_MS + 5_000) {
-                while (!model.ready && !model.failed) delay(200)
-                model.ready
-            } ?: return "FAIL no answer in ${LLM_MS / 1000}s"
-            if (!ready) return "FAIL no complete answer in ${LLM_MS / 1000}s ($messages messages received)"
-            val started = System.nanoTime()
-            val answer = model.complete("", "What is the capital of France? Answer in one word.", singleLine = true)
-            return "OK \"$answer\" in ${(System.nanoTime() - started) / 1_000_000} ms"
-        } finally {
-            model.release()
-        }
-    }
-
     /** Nuestra voz italiana: la sintetiza, deja el audio a mano para sacarlo con adb y lo reproduce por [usage]. */
     private suspend fun own(usage: Int): String {
         val file = java.io.File(getExternalFilesDir(null), "own-it.wav")
@@ -429,7 +402,6 @@ class PleosCheckActivity : Activity() {
         const val TTS_START_MS = 40_000L
         const val TTS_END_MS = 20_000L
         const val STT_MS = 20_000L
-        const val LLM_MS = 120_000L
         const val NAV_WARM_MS = 12_000L
         const val NAV_MS = 20_000L
     }
