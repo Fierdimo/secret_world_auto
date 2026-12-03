@@ -91,8 +91,11 @@ reales del coche.
       [docs/OFFLINE-ZONES.md](docs/OFFLINE-ZONES.md).
 - [x] **Zonas sin conexión de un itinerario** *(2026‑12‑03)*: al empezarlo, las
       de sus paradas y del camino, hasta 14 zonas (~55 km).
-- [ ] **Servidores de OpenStreetMap** propios o de pago (teselas, búsqueda y
-      rutas): los públicos no aguantan un producto.
+- [x] **Servidores de OpenStreetMap configurables** *(2026‑12‑03)*: búsqueda,
+      rutas y mapa se cambian en `local.properties`, sin tocar el código. Ver
+      [docs/OSM-SERVERS.md](docs/OSM-SERVERS.md).
+- [ ] **Elegir los servidores** propios o de pago: los públicos no aguantan un
+      producto. Decisión de negocio, según el mercado.
 - [x] **Gramática ampliada, primera vuelta** *(2026‑12‑03)*: unas 260 maneras
       corrientes de pedir cada orden en inglés, español e italiano
       (`VoiceParaphraseTest`); 103 no se entendían y ahora sí, sin cambiar lo

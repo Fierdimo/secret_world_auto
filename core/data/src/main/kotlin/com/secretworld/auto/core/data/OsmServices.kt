@@ -57,15 +57,16 @@ private fun osmGet(url: String): String? {
  * dibujar el itinerario y repartir el tiempo—. **Sin maniobras**: la guía es del
  * navegador instalado, ni se dicen ni se enseñan, así que ni se piden.
  */
-class OsmRouter : Router {
+class OsmRouter(private val endpoints: OsmEndpoints = OsmEndpoints()) : Router {
 
     override suspend fun route(from: Coordinates, to: Place): Route? = withContext(Dispatchers.IO) {
         runCatching {
-            val url = String.format(
-                Locale.ROOT,
-                "https://router.project-osrm.org/route/v1/driving/%f,%f;%f,%f?overview=full&geometries=geojson&steps=false",
-                from.longitude, from.latitude, to.position.longitude, to.position.latitude,
-            )
+            val url = endpoints.osrmRoute(from.longitude to from.latitude, to.position.longitude to to.position.latitude)
+                .addQueryParameter("overview", "full")
+                .addQueryParameter("geometries", "geojson")
+                .addQueryParameter("steps", "false")
+                .build()
+                .toString()
             val body = osmGet(url) ?: return@runCatching null
             val best = osmJson.parseToJsonElement(body).jsonObject["routes"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@runCatching null
             val points = best["geometry"]?.jsonObject?.get("coordinates")?.jsonArray.orEmpty().mapNotNull { it.jsonArray.toCoordinates() }
@@ -95,6 +96,7 @@ class OsmRouter : Router {
 class OsmPlaceSearch(
     private val areas: NominatimAreas,
     private val language: VoiceLanguage = VoiceLanguage.SPANISH,
+    private val endpoints: OsmEndpoints = OsmEndpoints(),
 ) : PlaceSearch {
 
     override suspend fun search(query: String, near: Coordinates, limit: Int, category: String?, within: Bounds?): List<Place> {
@@ -122,7 +124,7 @@ class OsmPlaceSearch(
 
     private suspend fun nominatim(box: Bounds, limit: Int, what: String, query: okhttp3.HttpUrl.Builder.() -> Unit): List<Place> = withContext(Dispatchers.IO) {
         runCatching {
-            val url = "https://nominatim.openstreetmap.org/search".toHttpUrl().newBuilder()
+            val url = endpoints.nominatim("search")
                 .apply(query)
                 .addQueryParameter("viewbox", String.format(Locale.ROOT, "%f,%f,%f,%f", box.west, box.north, box.east, box.south))
                 .addQueryParameter("bounded", "1")

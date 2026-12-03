@@ -16,9 +16,9 @@ import org.maplibre.android.offline.OfflineTilePyramidRegionDefinition
 import kotlin.coroutines.resume
 import kotlin.math.cos
 
-/** Los estilos de OpenFreeMap: OpenStreetMap en vectorial, sin clave. */
-internal const val NIGHT_STYLE = "https://tiles.openfreemap.org/styles/dark"
-internal const val DAY_STYLE = "https://tiles.openfreemap.org/styles/positron"
+/** Los estilos del mapa: OpenFreeMap si no se configuró otro (ver docs/OSM-SERVERS.md). */
+internal val NIGHT_STYLE: String get() = com.secretworld.auto.osmServers.mapStyleNight
+internal val DAY_STYLE: String get() = com.secretworld.auto.osmServers.mapStyleDay
 
 /**
  * El mapa de una zona, guardado para cuando no haya red.

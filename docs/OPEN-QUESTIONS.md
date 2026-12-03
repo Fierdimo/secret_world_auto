@@ -80,7 +80,9 @@ activan los modos con servidor de la voz y la escucha.
 - **Sin hardware real.** El emulador no puede simular un trayecto: la llegada a
   las paradas y el comportamiento en marcha están sin probar.
 - **Servidores de OpenStreetMap.** Los públicos limitan el uso; el producto
-  necesita servidores propios o un proveedor de pago.
+  necesita servidores propios o un proveedor de pago. La app ya se puede
+  apuntar a cualquiera que hable el mismo protocolo
+  ([OSM-SERVERS.md](OSM-SERVERS.md)); falta decidir cuál.
 - **Tamaño.** 356 MB, sobre todo por los reconocedores de voz (206 MB). Si la
   escucha de Pleos se puede publicar, sobraría el de inglés y español (103 MB); el
   italiano seguiría siendo propio.

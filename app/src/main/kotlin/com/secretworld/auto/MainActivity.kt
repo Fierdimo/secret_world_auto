@@ -560,7 +560,7 @@ class MainActivity : ComponentActivity() {
     /** Si en [language] habla la voz de Pleos: en la versión para Pleos, en los idiomas que tiene. */
     private fun speaksWithPleos(language: VoiceLanguage): Boolean =
         (BuildConfig.PLEOS_VOICE || BuildConfig.PLEOS_SERVICES) && PleosCaas.speaks(language) && PleosCaas.installed(this)
-    private val areas = NominatimAreas()
+    private val areas = NominatimAreas(osmServers)
     private val whereAmI by lazy { WhereAmI(this) { at -> areas.describe(at, language) } }
     private val grammar by lazy { GrammarIntentResolver(language) }
 
@@ -716,8 +716,10 @@ class MainActivity : ComponentActivity() {
         val cache = PlaceCache(filesDir)
         catalogue = CatalogueRepository(api, wikipedia = WikipediaPlaces(), cache = cache)
         // Rutas y búsqueda de OpenStreetMap: sin Mapbox, que no tenemos licenciado.
-        router = OsmRouter()
-        search = cache.caching(OsmPlaceSearch(areas, language), language)
+        router = OsmRouter(osmServers)
+        search = cache.caching(OsmPlaceSearch(areas, language, osmServers), language)
+        // Los públicos no admiten el uso de un producto: que no se olvide cambiarlos.
+        osmServers.stillPublic.takeIf { it.isNotEmpty() }?.let { Log.w("SWOsm", "servidores públicos de OpenStreetMap: ${it.joinToString()} (ver docs/OSM-SERVERS.md)") }
         refreshPermissions()
         // Las dos ubicaciones juntas: Android 12+ solo ofrece elegir entre
         // precisa y aproximada si se piden ambas.

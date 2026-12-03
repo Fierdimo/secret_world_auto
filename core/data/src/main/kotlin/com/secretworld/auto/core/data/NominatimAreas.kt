@@ -42,6 +42,7 @@ import java.util.concurrent.TimeUnit
  * la demo; el producto necesita servidor propio o de pago.
  */
 class NominatimAreas(
+    private val endpoints: OsmEndpoints = OsmEndpoints(),
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
@@ -61,7 +62,7 @@ class NominatimAreas(
     private suspend fun photonPlaces(name: String, near: Coordinates, within: Bounds?, language: VoiceLanguage, tag: String?, limit: Int): List<Place> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val url = "https://photon.komoot.io/api/".toHttpUrl().newBuilder()
+                val url = endpoints.photon()
                     .addQueryParameter("q", name)
                     .addQueryParameter("lat", near.latitude.toString())
                     .addQueryParameter("lon", near.longitude.toString())
@@ -124,7 +125,7 @@ class NominatimAreas(
     }
 
     private fun photon(query: String, near: Coordinates, language: VoiceLanguage): Area? {
-        val url = "https://photon.komoot.io/api/".toHttpUrl().newBuilder()
+        val url = endpoints.photon()
             .addQueryParameter("q", query)
             .addQueryParameter("lat", near.latitude.toString())
             .addQueryParameter("lon", near.longitude.toString())
@@ -152,7 +153,7 @@ class NominatimAreas(
     private fun JsonObject.kind(): String? = this["properties"]?.jsonObject?.get("osm_key")?.jsonPrimitive?.content
 
     private fun nominatim(query: String, near: Coordinates, language: VoiceLanguage): Area? {
-        val url = "https://nominatim.openstreetmap.org/search".toHttpUrl().newBuilder()
+        val url = endpoints.nominatim("search")
             .addQueryParameter("q", query)
             .addQueryParameter("format", "json")
             .addQueryParameter("limit", "1")
@@ -177,7 +178,7 @@ class NominatimAreas(
      */
     suspend fun describe(at: Coordinates, language: VoiceLanguage): String? = withContext(Dispatchers.IO) {
         runCatching {
-            val url = "https://nominatim.openstreetmap.org/reverse".toHttpUrl().newBuilder()
+            val url = endpoints.nominatim("reverse")
                 .addQueryParameter("lat", at.latitude.toString())
                 .addQueryParameter("lon", at.longitude.toString())
                 .addQueryParameter("format", "jsonv2")

@@ -13,6 +13,12 @@ val pleosKeys = Properties().apply {
 }
 fun pleosKey(name: String): String = "\"" + pleosKeys.getProperty("pleos.$name", "").replace("\"", "") + "\""
 
+// Los servidores de OpenStreetMap (docs/OSM-SERVERS.md): `osm.nominatim`,
+// `osm.photon`, `osm.osrm`, `osm.styleDay` y `osm.styleNight`, en local.properties
+// o con -P. Lo que no se ponga, el servidor público.
+fun osmServer(name: String): String =
+    "\"" + ((findProperty("osm.$name") as String?) ?: pleosKeys.getProperty("osm.$name", "")).trim().replace("\"", "") + "\""
+
 android {
     namespace = "com.secretworld.auto"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -34,6 +40,11 @@ android {
         buildConfigField("boolean", "PLEOS_VOICE", "false")
         buildConfigField("String", "PLEOS_CLIENT_ID", "\"\"")
         buildConfigField("String", "PLEOS_CLIENT_SECRET", "\"\"")
+        buildConfigField("String", "OSM_NOMINATIM", osmServer("nominatim"))
+        buildConfigField("String", "OSM_PHOTON", osmServer("photon"))
+        buildConfigField("String", "OSM_OSRM", osmServer("osrm"))
+        buildConfigField("String", "OSM_STYLE_DAY", osmServer("styleDay"))
+        buildConfigField("String", "OSM_STYLE_NIGHT", osmServer("styleNight"))
     }
 
     buildFeatures {
