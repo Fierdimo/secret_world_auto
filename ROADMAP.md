@@ -76,10 +76,15 @@ conteste.
 **Hito 1**: un APK de publicación limpio, con la conducción y la navegación
 reales del coche.
 
-## Fase 2 — Experiencia en el coche · 4–6 semanas
+## Fase 2 — Experiencia en el coche · 4–6 semanas · *en curso*
 
-- [ ] **Interfaz para conducir**: el panel junto al navegador, según las normas de
-      distracción de Pleos ([vehicle-app-planning-guide](https://document.pleos.ai/en/docs/pleos-only/vehicle-app-planning-guide)).
+- [x] **Interfaz para conducir** *(2026‑12‑03)*: la app declara la optimización
+      contra distracción (sin ella, el sistema la bloquea al moverse) y la
+      categoría audio, y aplica las restricciones que manda el coche: lista de 3,
+      sin filtros, sin ajustes ni edición de itinerarios, sin ficha larga y sin
+      animaciones. Ver [docs/DRIVING-RESTRICTIONS.md](docs/DRIVING-RESTRICTIONS.md).
+      *Falta probarlo con la marcha real del coche.*
+- [x] Los controles del simulador, fuera de la build de publicación.
 - [ ] **Caché por zona sin conexión**: sitios, textos, fotos, narraciones y mapa.
 - [ ] **Servidores de OpenStreetMap** propios o de pago (teselas, búsqueda y
       rutas): los públicos no aguantan un producto.

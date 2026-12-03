@@ -1057,9 +1057,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // En marcha no se puede tener abierto un panel de lectura larga.
+                // En marcha no se puede tener abierto un panel de lectura larga, ni
+                // seguir una animación: el vuelo del itinerario se queda en su vista final.
                 LaunchedEffect(mode) {
-                    if (mode == DrivingMode.DRIVING) panel = Panel.Home
+                    if (mode == DrivingMode.DRIVING) {
+                        panel = Panel.Home
+                        flyover.value?.takeIf { it.intro }?.let { flyover.value = it.copy(intro = false) }
+                    }
                 }
 
                 // La voz es la protagonista y el mapa ya no guía: lo hace el
@@ -1109,7 +1113,9 @@ class MainActivity : ComponentActivity() {
                             }
                 // Itinerarios y ajustes: a la derecha sobre el mapa, o en la cabecera.
                 val menuCtx = Phrasebook.Context(vehicleState.position, upcoming, memory, language)
-                val menuEntries = listOf(
+                // Al conducir, lo que el coche restringe: sin ajustes, la lista corta, sin filtros.
+                val limits = vehicleState.activeLimits
+                val menuEntries = if (limits.noSetup) emptyList() else listOf(
                     MenuEntry(MenuIcon.ITINERARIES, myItineraries(language)) {
                         answer = openLibrary(menuCtx).ifEmpty { null }
                     },
@@ -1252,6 +1258,7 @@ class MainActivity : ComponentActivity() {
                                                 onStopNarration = { narration.stop() },
                                                 onStopNavigation = { endNavigation() },
                                                 onClearSearch = ::clearSearch,
+                                                limits = limits,
                                                             )
                                             HudScreen.LIBRARY -> {
                                                 val saved = lastShelf
@@ -1326,6 +1333,7 @@ class MainActivity : ComponentActivity() {
                                 onClearSearch = ::clearSearch,
                                 fullWidth = true,
                                 menu = { MenuRail(entries = menuEntries, state = menu, inline = true) },
+                                limits = limits,
                             )
                         }
                     } else if (panel is Panel.Home || inPip) {
@@ -1545,8 +1553,10 @@ class MainActivity : ComponentActivity() {
                 onRemoveVoice = { },
                 onClose = { onPanel(Panel.Home) },
                 testingStatus = "${stringResource(if (mode == DrivingMode.PARKED) R.string.mode_parked else R.string.mode_driving)} · %.0f km/h"
-                    .format(vehicle.state.collectAsState().value.speedMetersPerSecond * 3.6),
-                testing = testingActions(),
+                    .format(vehicle.state.collectAsState().value.speedMetersPerSecond * 3.6)
+                    .takeIf { BuildConfig.DEBUG },
+                // El simulador, solo en las builds de pruebas: no forma parte del producto.
+                testing = if (BuildConfig.DEBUG) testingActions() else emptyList(),
             )
         }
     }
@@ -2407,7 +2417,8 @@ class MainActivity : ComponentActivity() {
             itinerary.proposed(proposal)
             // La presentación primero —con la ruta por calles, tramo a tramo— y la
             // propuesta hablada a la vez: se oye mientras la cámara vuela.
-            flyover.value = flyoverOf(proposal)
+            // Al conducir, sin el vuelo: la ruta directamente (normas de distracción).
+            flyover.value = flyoverOf(proposal, intro = vehicle.state.value.parked)
             showItinerary(proposal)
             val reply = Phrasebook.proposeItinerary(c, proposal)
             Log.i("SWItinerary", "propone: «$reply»")

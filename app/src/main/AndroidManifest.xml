@@ -42,7 +42,11 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
-        android:supportsRtl="true">
+        android:supportsRtl="true"
+        android:appCategory="audio">
+        <!-- Categoría audio: lo esencial es escuchar historias. Pleos permite a esta
+             categoría, al conducir, información visual sencilla y los controles de
+             reproducir y pasar. Ver docs/DRIVING-RESTRICTIONS.md. -->
 
         <uses-library
             android:name="android.car"
@@ -70,6 +74,12 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Optimizada contra distracción: sin esto, el sistema no la deja usar
+                 al conducir. A cambio, aplica las restricciones que mande el coche
+                 (CarVehicleSource → DrivingLimits). -->
+            <meta-data
+                android:name="distractionOptimized"
+                android:value="true" />
         </activity>
     </application>
 </manifest>

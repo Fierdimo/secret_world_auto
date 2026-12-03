@@ -61,6 +61,7 @@ import com.secretworld.auto.core.designsystem.CarTheme
 import com.secretworld.auto.core.designsystem.Motion
 import com.secretworld.auto.core.designsystem.panelInsetsPadding
 import com.secretworld.auto.domain.Coordinates
+import com.secretworld.auto.domain.DrivingLimits
 import com.secretworld.auto.domain.Place
 
 /**
@@ -103,6 +104,8 @@ fun BoxScope.HomeOverlay(
     fullWidth: Boolean = false,
     /** Los botones de la app —itinerarios, ajustes— en la cabecera, si no van aparte. */
     menu: (@Composable () -> Unit)? = null,
+    /** Lo que el coche restringe al conducir: listas cortas, sin filtros, sin ajustes. */
+    limits: DrivingLimits = DrivingLimits.NONE,
 ) {
     val d = CarTheme.dimens
     val accent = MaterialTheme.colorScheme.primary
@@ -139,7 +142,8 @@ fun BoxScope.HomeOverlay(
             }
         }
         // Lo que se acaba de oír o contestar, mientras dura; nada fijo.
-        (voice.answer ?: voice.heard?.let { "“$it”" })?.let { said ->
+        // Al conducir, sin lo dicho transcrito si el coche lo restringe: solo la respuesta.
+        (voice.answer ?: voice.heard?.takeUnless { limits.noVoiceTranscription }?.let { "“$it”" })?.let { said ->
             Text(
                 text = said,
                 style = MaterialTheme.typography.bodyMedium,
@@ -156,7 +160,8 @@ fun BoxScope.HomeOverlay(
         // el mapa está dibujando decenas de puntos y la animación no se veía.
         var chosen by remember { mutableStateOf(tabMatch?.label ?: AROUND.takeIf { activeSearch == null }) }
         LaunchedEffect(activeSearch, tabMatch?.label) { chosen = tabMatch?.label ?: AROUND.takeIf { activeSearch == null } }
-        Row(
+        // Las pestañas filtran la lista: al conducir, si el coche lo restringe, no hay.
+        if (!limits.noFiltering) Row(
             Modifier.horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -192,7 +197,8 @@ fun BoxScope.HomeOverlay(
         // encima, en el hueco pequeño ocupaba el panel y los sitios no se veían.
         val touring = tour != null && !tour.proposed && !tour.saved
         Spacer(Modifier.height(d.spaceS))
-        val places = if (searching) emptyList() else search?.places ?: nearby
+        // Al conducir, contenido limitado: solo los más cercanos.
+        val places = (if (searching) emptyList() else search?.places ?: nearby).take(limits.maxItems)
         val list = rememberLazyListState()
         LaunchedEffect(selected?.id) {
             val at = places.indexOfFirst { it.id == selected?.id }
@@ -219,9 +225,11 @@ fun BoxScope.HomeOverlay(
                     place = place,
                     origin = origin,
                     selected = place.id == selected?.id,
-                    onClick = { if (place.id == selected?.id) onDetails(place) else onSelect(place) },
+                    // La ficha es lectura larga: al conducir con contenido limitado, no se abre.
+                    onClick = { if (place.id != selected?.id) onSelect(place) else if (!limits.limitContent) onDetails(place) },
                     onListen = { onListen(place) },
-                    onAdd = { onAdd(place) },
+                    // Añadir a un itinerario es configurarlo: no, si el coche restringe ajustes.
+                    onAdd = { onAdd(place) }.takeUnless { limits.noSetup },
                     onNavigate = { onNavigate(place) },
                 )
             }
@@ -249,7 +257,7 @@ private fun PlaceLine(
     selected: Boolean,
     onClick: () -> Unit,
     onListen: () -> Unit,
-    onAdd: () -> Unit,
+    onAdd: (() -> Unit)?,
     onNavigate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -297,7 +305,7 @@ private fun PlaceLine(
                 horizontalArrangement = Arrangement.spacedBy(d.spaceXs, Alignment.End),
             ) {
                 if (place.kind == null && place.summary != null) RoundAction(Glyph.LISTEN, onListen, filled = true, diameter = ACTION)
-                RoundAction(Glyph.ADD, onAdd, filled = false, diameter = ACTION)
+                onAdd?.let { RoundAction(Glyph.ADD, it, filled = false, diameter = ACTION) }
                 RoundAction(Glyph.GO, onNavigate, filled = false, diameter = ACTION)
             }
         }

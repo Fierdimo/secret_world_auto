@@ -10,6 +10,7 @@ import android.car.hardware.property.CarPropertyManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.util.Log
+import com.secretworld.auto.domain.DrivingLimits
 import com.secretworld.auto.domain.DrivingSignals
 import com.secretworld.auto.domain.VehicleState
 import kotlinx.coroutines.CoroutineScope
@@ -40,13 +41,14 @@ class CarVehicleSource(
 
     /** Si el sistema pide una interfaz para conducir. `null` hasta saberlo. */
     private val restricted = MutableStateFlow<Boolean?>(null)
+    private val limits = MutableStateFlow<DrivingLimits?>(null)
     private val speed = MutableStateFlow<Double?>(null)
     private val gear = MutableStateFlow<Int?>(null)
 
     override val state: StateFlow<VehicleState> =
-        combine(position.state, restricted, speed, gear) { here, driving, carSpeed, carGear ->
+        combine(position.state, restricted, speed, gear, limits) { here, driving, carSpeed, carGear, active ->
             val parked = DrivingSignals.parked(driving, carGear?.let { it == VehicleGear.GEAR_PARK }, here.parked)
-            here.copy(speedMetersPerSecond = carSpeed ?: here.speedMetersPerSecond, parked = parked)
+            here.copy(speedMetersPerSecond = carSpeed ?: here.speedMetersPerSecond, parked = parked, limits = active)
         }.stateIn(scope, SharingStarted.Eagerly, position.state.value)
 
     private var car: Car? = null
@@ -120,7 +122,20 @@ class CarVehicleSource(
 
     private fun publish(restrictions: CarUxRestrictions) {
         val driving = restrictions.isRequiresDistractionOptimization
-        if (restricted.value != driving) Log.i(TAG, if (driving) "conduciendo: interfaz simplificada" else "detenido: interfaz completa")
+        val active = restrictions.activeRestrictions
+        fun on(flag: Int) = driving && active and flag != 0
+        val now = DrivingLimits(
+            noFiltering = on(CarUxRestrictions.UX_RESTRICTIONS_NO_FILTERING),
+            noSetup = on(CarUxRestrictions.UX_RESTRICTIONS_NO_SETUP),
+            limitContent = on(CarUxRestrictions.UX_RESTRICTIONS_LIMIT_CONTENT),
+            limitStringLength = on(CarUxRestrictions.UX_RESTRICTIONS_LIMIT_STRING_LENGTH),
+            noKeyboard = on(CarUxRestrictions.UX_RESTRICTIONS_NO_KEYBOARD),
+            noVoiceTranscription = on(CarUxRestrictions.UX_RESTRICTIONS_NO_VOICE_TRANSCRIPTION),
+        )
+        if (restricted.value != driving || limits.value != now) {
+            Log.i(TAG, if (driving) "conduciendo: interfaz simplificada · restricciones $active" else "detenido: interfaz completa")
+        }
+        limits.value = now
         restricted.value = driving
     }
 

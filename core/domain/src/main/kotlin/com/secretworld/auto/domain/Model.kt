@@ -86,9 +86,45 @@ data class VehicleState(
     val headingDegrees: Double?,
     val speedMetersPerSecond: Double,
     val parked: Boolean,
+    /** Lo que el sistema del coche restringe ahora. `null` si no lo dice: un móvil, o un coche sin ese dato. */
+    val limits: DrivingLimits? = null,
 ) {
     val drivingMode: DrivingMode
         get() = if (parked) DrivingMode.PARKED else DrivingMode.DRIVING
+
+    /** Lo que hay que restringir: nada detenido; en marcha, lo que diga el coche o, si no dice, todo. */
+    val activeLimits: DrivingLimits
+        get() = if (parked) DrivingLimits.NONE else limits ?: DrivingLimits.ALL
+}
+
+/**
+ * Las restricciones de interfaz al conducir (las `CarUxRestrictions` de Android
+ * Automotive). Dependen de la región: en Europa, por ejemplo, se permite buscar
+ * al conducir y en Norteamérica no. La app no decide cuáles: aplica las que
+ * manda el sistema.
+ */
+data class DrivingLimits(
+    /** Sin filtrar listas: las pestañas de búsqueda. */
+    val noFiltering: Boolean,
+    /** Sin ajustes ni configuración: ajustes, edición de itinerarios. */
+    val noSetup: Boolean,
+    /** Contenido limitado: listas cortas, sin textos largos. */
+    val limitContent: Boolean,
+    /** Textos cortos. */
+    val limitStringLength: Boolean,
+    /** Sin teclado. */
+    val noKeyboard: Boolean,
+    /** Sin enseñar lo dicho por voz transcrito. */
+    val noVoiceTranscription: Boolean,
+) {
+    /** Cuántos sitios caben en una lista. */
+    val maxItems: Int get() = if (limitContent) LIMITED_ITEMS else Int.MAX_VALUE
+
+    companion object {
+        const val LIMITED_ITEMS = 3
+        val NONE = DrivingLimits(false, false, false, false, false, false)
+        val ALL = DrivingLimits(true, true, true, true, true, true)
+    }
 }
 
 enum class DrivingMode { PARKED, DRIVING }
