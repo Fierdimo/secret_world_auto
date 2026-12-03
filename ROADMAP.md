@@ -89,7 +89,8 @@ reales del coche.
       zona con red se guardan sus sitios y textos, sus fotos, las búsquedas
       rápidas y el mapa del radio de acción. Ver
       [docs/OFFLINE-ZONES.md](docs/OFFLINE-ZONES.md).
-- [ ] Zonas sin conexión a lo largo de un itinerario (RNF‑4 pide 50 km).
+- [x] **Zonas sin conexión de un itinerario** *(2026‑12‑03)*: al empezarlo, las
+      de sus paradas y del camino, hasta 14 zonas (~55 km).
 - [ ] **Servidores de OpenStreetMap** propios o de pago (teselas, búsqueda y
       rutas): los públicos no aguantan un producto.
 - [ ] **Gramática ampliada** con las frases reales que hoy no se entienden: es lo

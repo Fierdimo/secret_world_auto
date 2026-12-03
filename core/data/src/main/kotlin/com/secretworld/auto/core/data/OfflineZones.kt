@@ -3,6 +3,7 @@ package com.secretworld.auto.core.data
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.VoiceLanguage
 import java.io.File
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 /**
@@ -61,6 +62,28 @@ class OfflineZones(root: File, private val now: () -> Long = System::currentTime
         running -= key(position, language)
     }
 
+    /**
+     * Los puntos que guardar para un trayecto que pasa por [path] (de donde está
+     * el coche a la última parada): cada parada y, entre una y otra, uno cada
+     * [stepMeters] en línea recta, uno por zona y como mucho [max], en el orden
+     * del viaje. La línea recta no es la carretera, pero entre dos paradas de un
+     * itinerario se separa poco de ella, y lo guardado se sirve hasta a unos 6 km.
+     */
+    fun along(path: List<Coordinates>, stepMeters: Double = STEP_M, max: Int = MAX_ALONG): List<Coordinates> {
+        if (path.size < 2) return path.take(max)
+        val points = buildList {
+            path.zipWithNext { a, b ->
+                val steps = ceil(a.distanceTo(b) / stepMeters).toInt().coerceAtLeast(1)
+                for (i in 0 until steps) {
+                    val t = i.toDouble() / steps
+                    add(Coordinates(a.latitude + (b.latitude - a.latitude) * t, a.longitude + (b.longitude - a.longitude) * t))
+                }
+            }
+            add(path.last())
+        }
+        return points.distinctBy(::zoneOf).take(max)
+    }
+
     /** Cuántas zonas guardadas se conservan. El mapa guarda las mismas. */
     val capacity: Int get() = MAX_ZONES
 
@@ -80,5 +103,9 @@ class OfflineZones(root: File, private val now: () -> Long = System::currentTime
         const val ZONE_DEGREES = 0.05
         const val FRESH_MS = 7L * 24 * 3600 * 1000
         const val MAX_ZONES = 20
+        /** Algo menos que una zona: así no queda ninguna sin tocar entre dos puntos. */
+        const val STEP_M = 4_000.0
+        /** Las de un itinerario: caben en las guardadas y dejan sitio a las de alrededor. */
+        const val MAX_ALONG = 14
     }
 }

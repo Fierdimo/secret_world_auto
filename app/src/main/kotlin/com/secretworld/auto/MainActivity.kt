@@ -179,6 +179,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -360,34 +361,70 @@ class MainActivity : ComponentActivity() {
      * En segundo plano y de poco en poco: no compite con lo que se está viendo.
      */
     private fun saveZone(position: Coordinates, places: List<Place>) {
+        lifecycleScope.launch { storeZone(position, places) }
+    }
+
+    /** Las zonas se guardan de una en una: varias a la vez saturan la red y el buscador. */
+    private val zoneGate = kotlinx.coroutines.sync.Mutex()
+
+    /** Guarda la zona de [position] si toca (ver [saveZone]) y espera a que acabe. */
+    private suspend fun storeZone(position: Coordinates, places: List<Place>) {
         if (!network.online || !offlineZones.claim(position, language)) return
-        lifecycleScope.launch(Dispatchers.IO) {
-            val zone = offlineZones.zoneOf(position)
-            val started = SystemClock.elapsedRealtime()
-            val loader = coil3.SingletonImageLoader.get(this@MainActivity)
-            val pictures = places.map { place ->
-                async {
-                    val url = pictureGate.withPermit { placeImages.find(place, language) } ?: return@async false
-                    images.update { it + (place.id to url) }
-                    val request = coil3.request.ImageRequest.Builder(this@MainActivity)
-                        .data(url)
-                        .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
-                        .build()
-                    pictureGate.withPermit { loader.execute(request) is coil3.request.SuccessResult }
-                }
-            }.awaitAll().count { it }
-            // Las mismas búsquedas que los botones, desde aquí: sin red, la caché las sirve.
-            val searched = SHORTCUTS.count { (category, label) ->
-                runCatching { scanOnce(label(language), category, position, naturalSearchOf(category).startM, naturalSearchOf(category).max) }
-                    .getOrDefault(emptyList()).isNotEmpty()
+        try {
+            zoneGate.withLock { withContext(Dispatchers.IO) { downloadZone(position, places) } }
+        } catch (e: Exception) {
+            offlineZones.failed(position, language)
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            Log.w(OFFLINE_TAG, "zona ${offlineZones.zoneOf(position)}: no se pudo guardar", e)
+        }
+    }
+
+    private suspend fun downloadZone(position: Coordinates, places: List<Place>) = coroutineScope {
+        val zone = offlineZones.zoneOf(position)
+        val started = SystemClock.elapsedRealtime()
+        val loader = coil3.SingletonImageLoader.get(this@MainActivity)
+        val pictures = places.map { place ->
+            async {
+                val url = pictureGate.withPermit { placeImages.find(place, language) } ?: return@async false
+                images.update { it + (place.id to url) }
+                val request = coil3.request.ImageRequest.Builder(this@MainActivity)
+                    .data(url)
+                    .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
+                    .build()
+                pictureGate.withPermit { loader.execute(request) is coil3.request.SuccessResult }
             }
-            val radiusKm = homeRadiusKm.value.toDouble().coerceIn(OFFLINE_MIN_RADIUS_KM, OFFLINE_MAX_RADIUS_KM)
-            val map = withContext(Dispatchers.Main) {
-                OfflineMap.save(this@MainActivity, zone, position, radiusKm, darkTheme(), offlineZones.capacity)
+        }.awaitAll().count { it }
+        // Las mismas búsquedas que los botones, desde aquí: sin red, la caché las sirve.
+        val searched = SHORTCUTS.count { (category, label) ->
+            runCatching { scanOnce(label(language), category, position, naturalSearchOf(category).startM, naturalSearchOf(category).max) }
+                .getOrDefault(emptyList()).isNotEmpty()
+        }
+        val radiusKm = homeRadiusKm.value.toDouble().coerceIn(OFFLINE_MIN_RADIUS_KM, OFFLINE_MAX_RADIUS_KM)
+        val map = withContext(Dispatchers.Main) {
+            OfflineMap.save(this@MainActivity, zone, position, radiusKm, darkTheme(), offlineZones.capacity)
+        }
+        val seconds = (SystemClock.elapsedRealtime() - started) / 1000
+        Log.i(OFFLINE_TAG, "zona $zone: $pictures/${places.size} fotos, $searched/${SHORTCUTS.size} búsquedas, mapa ${if (map) "sí" else "no"} · ${seconds}s")
+        if (map && searched > 0) offlineZones.done(position, language) else offlineZones.failed(position, language)
+    }
+
+    /**
+     * Al empezar un itinerario, las zonas de sus paradas y del camino entre ellas
+     * (RNF‑4): es donde más fácil es quedarse sin cobertura, y el conductor ya
+     * ha dicho por dónde va a pasar. Los sitios de cada zona, del catálogo, que
+     * los deja en su caché; lo demás, como al pasar ([storeZone]).
+     */
+    private fun saveTourZones(stops: List<Place>) {
+        val path = listOf(vehicle.state.value.position) + stops.map { it.position }
+        val points = offlineZones.along(path)
+        lifecycleScope.launch {
+            Log.i(OFFLINE_TAG, "itinerario: ${points.size} zonas que guardar")
+            for (point in points) {
+                if (!network.online) break
+                val found = runCatching { catalogue.nearby(point, language = language) }.getOrNull() ?: continue
+                if (found.source == CatalogueRepository.Source.FALLBACK) continue
+                storeZone(point, found.places)
             }
-            val seconds = (SystemClock.elapsedRealtime() - started) / 1000
-            Log.i(OFFLINE_TAG, "zona $zone: $pictures/${places.size} fotos, $searched/${SHORTCUTS.size} búsquedas, mapa ${if (map) "sí" else "no"} · ${seconds}s")
-            if (map && searched > 0) offlineZones.done(position, language) else offlineZones.failed(position, language)
         }
     }
 
@@ -2581,6 +2618,7 @@ class MainActivity : ComponentActivity() {
         profiles.update { it.learn(proposal.request) }
         tour.value = Tour(proposal.stops)
         shownPlan.value = proposal
+        saveTourZones(proposal.stops)
         tourMealAfter = proposal.mealAfter
         arrivedAt = null
         storyOffered = null

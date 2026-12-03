@@ -1,6 +1,6 @@
 # La app sin conexión: zonas guardadas
 
-Versión 0.1, 2026‑12‑03. Cubre RF‑1.3 y RNF‑4 de [SPEC.md](../SPEC.md).
+Versión 0.2, 2026‑12‑03. Cubre RF‑1.3 y RNF‑4 de [SPEC.md](../SPEC.md).
 
 Un coche pierde la cobertura en túneles, montaña y garajes, y en carreteras
 enteras de Colombia o del sur de Italia. La regla es que **una zona por la que ya
@@ -12,6 +12,12 @@ La primera vez que la app está en una zona con red, guarda en segundo plano lo
 que hará falta si la red se va. Una zona es un cuadrado de unos 5 km
 ([OfflineZones](../core/data/src/main/kotlin/com/secretworld/auto/core/data/OfflineZones.kt)).
 La descarga se repite pasada una semana y se conservan las 20 zonas más recientes.
+
+**Al empezar un itinerario** se guardan también las zonas de sus paradas y del
+camino hasta ellas: desde donde está el coche, cada parada y, entre una y otra,
+un punto cada 4 km en línea recta, hasta 14 zonas
+([OfflineZones.along](../core/data/src/main/kotlin/com/secretworld/auto/core/data/OfflineZones.kt)).
+Se descargan de una en una, en el orden del viaje, y las ya guardadas se saltan.
 
 | Qué | Dónde | Cómo |
 |---|---|---|
@@ -35,9 +41,11 @@ aunque sea vieja, y si la celda de 2 km no tiene nada, a la guardada más cercan
 
 ## Lo que falta
 
-- **El corredor de la ruta**: RNF‑4 pide 50 km alrededor. Hoy se guarda la zona
-  donde está el coche; lo siguiente es guardar, al empezar un itinerario, las
-  zonas de sus paradas.
+- **Viajes largos**: un itinerario guarda hasta 14 zonas, unos 55 km de camino.
+  Más allá, lo que se haya visto. La línea recta tampoco es la carretera: en un
+  trayecto con curvas grandes (una costa, un puerto de montaña) quedarán tramos
+  sin guardar. Con las rutas del navegador de Pleos se podría seguir la
+  carretera, pero NaviHelper no da la geometría de la ruta.
 - **Servidores propios de OpenStreetMap**: OpenFreeMap no pone límites, pero
   descargar zonas para muchos coches no es un uso para un servidor gratuito (ver
   [ROADMAP](../ROADMAP.md), fase 2).
@@ -60,6 +68,21 @@ Y a 2,5 km, en el Pincio, también sin red: otra celda, sin nada guardado desde
 allí. Salen los sitios de la celda guardada más cercana, con sus fotos y el mapa.
 
 ![Sin red en el Pincio](img/offline-pincio.png)
+
+Un itinerario de 6 paradas en el centro de Roma, arrancado con el coche a 18 km
+(hacia Ostia): 5 zonas en el camino; 4 nuevas, guardadas en 38 s, y la del
+Coliseo, que ya estaba.
+
+```
+SWOffline: itinerario: 5 zonas que guardar
+SWOffline: zona 836_246: 48/50 fotos, 2/6 búsquedas, mapa sí · 15s
+SWOffline: zona 836_247: 44/53 fotos, 2/6 búsquedas, mapa sí · 8s
+SWOffline: zona 837_248: 49/52 fotos, 3/6 búsquedas, mapa sí · 9s
+SWOffline: zona 837_249: 50/52 fotos, 5/6 búsquedas, mapa sí · 6s
+```
+
+Fuera de la ciudad, menos búsquedas con resultado: no hay farmacia ni cajero a
+1 km. Sin ninguna, la zona se da por no guardada y se reintenta.
 
 ## Cómo comprobarlo
 

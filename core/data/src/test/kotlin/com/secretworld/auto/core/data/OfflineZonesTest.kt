@@ -72,4 +72,28 @@ class OfflineZonesTest {
         assertTrue(zones.claim(Coordinates(40.0, 12.0), VoiceLanguage.ITALIAN))
         assertFalse(zones.claim(Coordinates(40.0 + (zones.capacity + 4) * 0.1, 12.0), VoiceLanguage.ITALIAN))
     }
+
+    @Test
+    fun `un trayecto guarda las paradas y el camino entre ellas`() {
+        // Del Coliseo a Ostia Antica: unos 23 km en línea recta.
+        val ostia = Coordinates(41.7557, 12.2915)
+        val points = zones.along(listOf(colosseum, ostia))
+        assertEquals(zones.zoneOf(colosseum), zones.zoneOf(points.first()))
+        assertEquals(zones.zoneOf(ostia), zones.zoneOf(points.last()))
+        // Ningún tramo sin guardar: entre dos puntos seguidos, menos de dos zonas.
+        points.zipWithNext { a, b -> assertTrue(a.distanceTo(b) < 8_000.0, "${a.distanceTo(b)} m") }
+        assertEquals(points.size, points.map(zones::zoneOf).distinct().size)
+    }
+
+    @Test
+    fun `paradas en la misma zona son una sola`() {
+        val forum = Coordinates(41.8925, 12.4853)
+        assertEquals(1, zones.along(listOf(colosseum, forum)).size)
+    }
+
+    @Test
+    fun `un viaje largo se queda en el maximo`() {
+        val naples = Coordinates(40.8518, 14.2681)
+        assertEquals(14, zones.along(listOf(colosseum, naples)).size)
+    }
 }
