@@ -95,7 +95,8 @@ reales del coche.
       rutas): los públicos no aguantan un producto.
 - [ ] **Gramática ampliada** con las frases reales que hoy no se entienden: es lo
       que sustituye al LLM.
-- [ ] La maniobra de OSRM en bruto («depart right…») fuera de la tarjeta de ruta.
+- [x] La maniobra de OSRM en bruto («depart right…») fuera de la tarjeta de ruta
+      *(2026‑11‑18, `0cbb133`)*: la tarjeta dice solo adónde se va y cuánto falta.
 
 **Hito 2**: un recorrido completo en el emulador, con la app junto al navegador,
 sin red en una zona ya visitada.
