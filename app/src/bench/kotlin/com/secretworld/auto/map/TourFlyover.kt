@@ -582,9 +582,6 @@ private fun Coordinates.latLng(): LatLng = LatLng(latitude, longitude)
 
 private fun Coordinates.point(): Point = Point.fromLngLat(longitude, latitude)
 
-/** Los estilos de OpenFreeMap: OpenStreetMap en vectorial, sin clave. */
-private const val NIGHT_STYLE = "https://tiles.openfreemap.org/styles/dark"
-private const val DAY_STYLE = "https://tiles.openfreemap.org/styles/positron"
 private const val ROUTE_SOURCE = "sw-route"
 private const val RING_SOURCE = "sw-ring"
 

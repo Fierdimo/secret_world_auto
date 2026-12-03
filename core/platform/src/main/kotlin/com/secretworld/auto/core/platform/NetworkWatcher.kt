@@ -23,7 +23,8 @@ class NetworkWatcher(context: Context) {
     val comebacks: StateFlow<Int> = _comebacks.asStateFlow()
 
     /** Validada: con internet de verdad, no solo una red a la que se está conectado. */
-    private var online = connectivity?.let { cm -> cm.getNetworkCapabilities(cm.activeNetwork)?.validated() } ?: false
+    @Volatile var online: Boolean = connectivity?.let { cm -> cm.getNetworkCapabilities(cm.activeNetwork)?.validated() } ?: false
+        private set
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {

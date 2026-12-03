@@ -98,8 +98,6 @@ fun SpotMap(at: Coordinates, modifier: Modifier = Modifier) {
     }
 }
 
-private const val NIGHT_STYLE = "https://tiles.openfreemap.org/styles/dark"
-private const val DAY_STYLE = "https://tiles.openfreemap.org/styles/positron"
 private const val SPOT_ZOOM = 15.5
 
 /** Si esta build tiene mapa para la ficha. */

@@ -85,7 +85,11 @@ reales del coche.
       animaciones. Ver [docs/DRIVING-RESTRICTIONS.md](docs/DRIVING-RESTRICTIONS.md).
       *Falta probarlo con la marcha real del coche.*
 - [x] Los controles del simulador, fuera de la build de publicación.
-- [ ] **Caché por zona sin conexión**: sitios, textos, fotos, narraciones y mapa.
+- [x] **Zonas sin conexión** *(2026‑12‑03)*: la primera vez que se pasa por una
+      zona con red se guardan sus sitios y textos, sus fotos, las búsquedas
+      rápidas y el mapa del radio de acción. Ver
+      [docs/OFFLINE-ZONES.md](docs/OFFLINE-ZONES.md).
+- [ ] Zonas sin conexión a lo largo de un itinerario (RNF‑4 pide 50 km).
 - [ ] **Servidores de OpenStreetMap** propios o de pago (teselas, búsqueda y
       rutas): los públicos no aguantan un producto.
 - [ ] **Gramática ampliada** con las frases reales que hoy no se entienden: es lo

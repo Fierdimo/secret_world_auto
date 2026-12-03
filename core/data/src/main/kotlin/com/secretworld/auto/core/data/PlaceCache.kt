@@ -20,8 +20,8 @@ import kotlin.math.roundToInt
  * guarda por **celda** —un cuadrado de unos 2 km— y consulta, y se sirve desde
  * disco si la red falla o si es reciente.
  *
- * No es un mapa sin conexión: las teselas y las rutas siguen necesitando red.
- * Eso lo resuelve el navegador del vehículo; aquí, con servicios por red, no.
+ * Es una parte de la zona sin conexión ([OfflineZones]): el mapa y las fotos se
+ * guardan aparte. Las rutas, no: las calcula el navegador del vehículo.
  */
 class PlaceCache(root: File) {
 
@@ -47,7 +47,29 @@ class PlaceCache(root: File) {
             write(file, fresh)
             return fresh
         }
-        return stored ?: emptyList()
+        return stored ?: nearest(position, key, language)
+    }
+
+    /**
+     * Sin red y sin nada de esta celda, lo guardado en la más cercana, hasta a
+     * unos 6 km: una zona sin conexión ([OfflineZones]) mide 5 km y sus sitios
+     * se guardaron desde un solo punto.
+     */
+    private fun nearest(position: Coordinates, key: String, language: VoiceLanguage): List<Place> {
+        val (lat, lon) = cellOf(position)
+        val suffix = "_${language.code}_${key.slug()}.json"
+        return (dir.listFiles()?.asList() ?: emptyList())
+            .filter { it.name.endsWith(suffix) }
+            .mapNotNull { file ->
+                val parts = file.name.removeSuffix(suffix).split('_')
+                val cLat = parts.getOrNull(0)?.toIntOrNull() ?: return@mapNotNull null
+                val cLon = parts.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null
+                val away = maxOf(kotlin.math.abs(cLat - lat), kotlin.math.abs(cLon - lon))
+                if (away > NEIGHBOUR_CELLS) null else away to file
+            }
+            .sortedBy { it.first }
+            .firstNotNullOfOrNull { (_, file) -> read(file)?.takeIf { it.isNotEmpty() } }
+            ?: emptyList()
     }
 
     /** Un [PlaceSearch] que pasa por aquí. */
@@ -78,10 +100,12 @@ class PlaceCache(root: File) {
 
     /** Celda de ~2 km: dos decimales de grado son ~1,1 km; se redondea a 0,02. */
     private fun cell(position: Coordinates): String {
-        val lat = (position.latitude / CELL_DEGREES).roundToInt()
-        val lon = (position.longitude / CELL_DEGREES).roundToInt()
+        val (lat, lon) = cellOf(position)
         return "${lat}_$lon"
     }
+
+    private fun cellOf(position: Coordinates): Pair<Int, Int> =
+        (position.latitude / CELL_DEGREES).roundToInt() to (position.longitude / CELL_DEGREES).roundToInt()
 
     private fun String.slug(): String = map { if (it.isLetterOrDigit()) it else '_' }.joinToString("").take(60)
 
@@ -136,6 +160,8 @@ class PlaceCache(root: File) {
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
         const val CELL_DEGREES = 0.02
+        /** Hasta cuántas celdas de distancia se busca lo guardado sin red: ~6 km. */
+        const val NEIGHBOUR_CELLS = 3
         /** Una semana: los sitios no se mueven, los restaurantes a veces cierran. */
         const val FRESH_MS = 7L * 24 * 3600 * 1000
     }

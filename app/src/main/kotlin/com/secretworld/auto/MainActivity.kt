@@ -72,6 +72,7 @@ import com.secretworld.auto.core.platform.DrivingModeController
 import com.secretworld.auto.core.data.NominatimAreas
 import com.secretworld.auto.core.data.WikipediaPlaces
 import com.secretworld.auto.core.data.PlaceCache
+import com.secretworld.auto.core.data.OfflineZones
 import com.secretworld.auto.core.data.OsmPlaceSearch
 import com.secretworld.auto.core.data.OsmRouter
 import com.secretworld.auto.core.platform.NetworkWatcher
@@ -141,6 +142,7 @@ import com.secretworld.auto.feature.discover.collapseMenuOnOutsideTap
 import com.secretworld.auto.feature.discover.rememberMenuRailState
 import com.secretworld.auto.feature.parked.SettingAction
 import com.secretworld.auto.map.TourFlyover
+import com.secretworld.auto.map.OfflineMap
 import com.secretworld.auto.feature.discover.TourStopUi
 import com.secretworld.auto.feature.discover.TourUi
 import com.secretworld.auto.feature.discover.SearchShortcut
@@ -175,6 +177,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -337,6 +340,54 @@ class MainActivity : ComponentActivity() {
                 val url = pictureGate.withPermit { placeImages.find(place, language) }
                 if (url != null) images.value = images.value + (place.id to url)
             }
+        }
+    }
+
+    // ------------------------------------------------------------- sin conexión
+
+    private val offlineZones by lazy { OfflineZones(filesDir) }
+
+    /**
+     * Guarda la zona de [position] para cuando no haya red, la primera vez que se
+     * pasa por ella con red (y otra vez a la semana). Los sitios y sus textos ya
+     * los guarda la caché por zona al pedirlos; aquí, lo demás:
+     *
+     * - **las fotos** de esos sitios, en la caché de imágenes;
+     * - **las búsquedas rápidas** (restaurantes, gasolina…), en la caché de sitios;
+     * - **el mapa** del radio de acción.
+     *
+     * Las narraciones no hacen falta: la voz va en el coche y el texto, con el sitio.
+     * En segundo plano y de poco en poco: no compite con lo que se está viendo.
+     */
+    private fun saveZone(position: Coordinates, places: List<Place>) {
+        if (!network.online || !offlineZones.claim(position, language)) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            val zone = offlineZones.zoneOf(position)
+            val started = SystemClock.elapsedRealtime()
+            val loader = coil3.SingletonImageLoader.get(this@MainActivity)
+            val pictures = places.map { place ->
+                async {
+                    val url = pictureGate.withPermit { placeImages.find(place, language) } ?: return@async false
+                    images.update { it + (place.id to url) }
+                    val request = coil3.request.ImageRequest.Builder(this@MainActivity)
+                        .data(url)
+                        .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
+                        .build()
+                    pictureGate.withPermit { loader.execute(request) is coil3.request.SuccessResult }
+                }
+            }.awaitAll().count { it }
+            // Las mismas búsquedas que los botones, desde aquí: sin red, la caché las sirve.
+            val searched = SHORTCUTS.count { (category, label) ->
+                runCatching { scanOnce(label(language), category, position, naturalSearchOf(category).startM, naturalSearchOf(category).max) }
+                    .getOrDefault(emptyList()).isNotEmpty()
+            }
+            val radiusKm = homeRadiusKm.value.toDouble().coerceIn(OFFLINE_MIN_RADIUS_KM, OFFLINE_MAX_RADIUS_KM)
+            val map = withContext(Dispatchers.Main) {
+                OfflineMap.save(this@MainActivity, zone, position, radiusKm, darkTheme(), offlineZones.capacity)
+            }
+            val seconds = (SystemClock.elapsedRealtime() - started) / 1000
+            Log.i(OFFLINE_TAG, "zona $zone: $pictures/${places.size} fotos, $searched/${SHORTCUTS.size} búsquedas, mapa ${if (map) "sí" else "no"} · ${seconds}s")
+            if (map && searched > 0) offlineZones.done(position, language) else offlineZones.failed(position, language)
         }
     }
 
@@ -587,6 +638,13 @@ class MainActivity : ComponentActivity() {
         // y las fotos de Wikipedia se quedaban en la inicial.
         coil3.SingletonImageLoader.setSafe { context ->
             coil3.ImageLoader.Builder(context)
+                // En disco y con sitio: es lo que enseña las fotos sin red (ver saveZone).
+                .diskCache {
+                    coil3.disk.DiskCache.Builder()
+                        .directory(okio.Path.Companion.run { context.cacheDir.resolve("image_cache").toOkioPath() })
+                        .maxSizeBytes(IMAGE_CACHE_BYTES)
+                        .build()
+                }
                 .components {
                     add(
                         coil3.network.okhttp.OkHttpNetworkFetcherFactory(
@@ -759,6 +817,9 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(positionKey, comeback) {
                     catalogueResult = catalogue.nearby(vehicleState.position, language = language)
                     VoiceTiming.ready("sitios")
+                    // El respaldo es Roma: guardarlo como si fuera de aquí no sirve.
+                    catalogueResult?.takeIf { it.source != CatalogueRepository.Source.FALLBACK }
+                        ?.let { saveZone(vehicleState.position, it.places) }
                 }
                 LaunchedEffect(Unit) { VoiceTiming.ready("interfaz") }
                 // Dónde está el usuario de verdad, no la "ciudad" del lugar más cercano.
@@ -3316,6 +3377,12 @@ class MainActivity : ComponentActivity() {
         const val SEARCH_SHOWN = 8
         /** Búsquedas de imágenes a la vez: más, y Wikipedia limita. */
         const val PICTURE_PARALLEL = 4
+        /** Las fotos guardadas en disco, para verlas sin red. */
+        const val IMAGE_CACHE_BYTES = 200L * 1024 * 1024
+        /** El mapa que se guarda de cada zona: al menos la zona entera, y no media provincia. */
+        const val OFFLINE_MIN_RADIUS_KM = 5.0
+        const val OFFLINE_MAX_RADIUS_KM = 12.0
+        const val OFFLINE_TAG = "SWOffline"
         const val LOADING_EXIT_MS = 600
         const val SAY_ACTION = "com.secretworld.auto.SAY"
         /** Fuera de escena: el panel ocupa el 40 % izquierdo, y un poco más para que no asome. */
