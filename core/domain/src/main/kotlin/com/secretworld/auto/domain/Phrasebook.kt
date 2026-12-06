@@ -637,20 +637,37 @@ object Phrasebook {
     )
 
     /** Al arrancar: la primera parada y cuánto queda para llegar. */
-    fun itineraryStarted(c: Context, first: Place): String {
+    /**
+     * Al empezar, el viaje entero en una frase —cuántas paradas, de dónde a
+     * dónde y cuánto dura— y la primera. Es el arranque del relato: corto.
+     */
+    fun itineraryStarted(c: Context, stops: List<Place>, totalMinutes: Int? = null, onTheWay: List<Place> = emptyList()): String {
+        val first = stops.first()
         val minutes = drivingMinutes(c.here.distanceTo(first.position))
         val name = shortName(first)
-        return c.say(
-            en = "Great. First stop: $name, $minutes minutes away.",
-            es = "Perfecto. Primera parada: $name, a $minutes minutos.",
-            it = "Perfetto. Prima tappa: $name, a $minutes minuti.",
+        val firstStop = c.say(
+            en = "First stop: $name, $minutes minutes away.",
+            es = "Primera parada: $name, a $minutes minutos.",
+            it = "Prima tappa: $name, a $minutes minuti.",
         )
+        val arc = if (stops.size < 2) {
+            c.say(en = "Great.", es = "Perfecto.", it = "Perfetto.")
+        } else {
+            val last = shortName(stops.last())
+            val duration = totalMinutes?.let { spokenDuration(it * 60.0, c.language) }
+            c.say(
+                en = "Great: ${stops.size} stops, from $name to $last" + (duration?.let { ", about $it." } ?: "."),
+                es = "Perfecto: ${stops.size} paradas, de $name a $last" + (duration?.let { ", unas $it." } ?: "."),
+                it = "Perfetto: ${stops.size} tappe, da $name a $last" + (duration?.let { ", circa $it." } ?: "."),
+            )
+        }
+        return listOf(arc, firstStop, onTheWay(c, onTheWay)).filter { it.isNotEmpty() }.joinToString(" ")
     }
 
-    fun nextStop(c: Context, place: Place, isLast: Boolean): String {
+    fun nextStop(c: Context, place: Place, isLast: Boolean, onTheWay: List<Place> = emptyList()): String {
         val minutes = drivingMinutes(c.here.distanceTo(place.position))
         val name = shortName(place)
-        return if (isLast) {
+        val stop = if (isLast) {
             c.say(
                 en = "Last stop: $name, $minutes minutes away.",
                 es = "Última parada: $name, a $minutes minutos.",
@@ -663,6 +680,14 @@ object Phrasebook {
                 it = "Prossima tappa: $name, a $minutes minuti.",
             )
         }
+        return listOf(stop, onTheWay(c, onTheWay)).filter { it.isNotEmpty() }.joinToString(" ")
+    }
+
+    /** «De camino, A y B.» Solo los nombres: al pasar se avisa y se ofrece la historia. */
+    fun onTheWay(c: Context, places: List<Place>): String {
+        if (places.isEmpty()) return ""
+        val names = joined(c, places.map(::shortName))
+        return c.say(en = "On the way: $names.", es = "De camino: $names.", it = "Lungo la strada: $names.")
     }
 
     /**
@@ -757,11 +782,35 @@ object Phrasebook {
         it = "È un buon momento per pranzare. Cerco dove mangiare qui vicino?",
     )
 
-    fun itineraryFinished(c: Context): String = c.say(
-        en = "That's the end of the itinerary. I hope you enjoyed it.",
-        es = "Hasta aquí el itinerario. Espero que lo hayas disfrutado.",
-        it = "Fine dell'itinerario. Spero ti sia piaciuto.",
-    )
+    /**
+     * El cierre: lo que dio de sí el viaje, en una frase. Sin datos, la
+     * despedida de siempre.
+     */
+    fun itineraryFinished(c: Context, visited: Int = 0, stories: Int = 0, minutes: Int? = null): String {
+        val bye = c.say(
+            en = "That's the end of the itinerary. I hope you enjoyed it.",
+            es = "Hasta aquí el itinerario. Espero que lo hayas disfrutado.",
+            it = "Fine dell'itinerario. Spero ti sia piaciuto.",
+        )
+        if (visited == 0) return bye
+        val time = minutes?.takeIf { it > 0 }?.let { spokenDuration(it * 60.0, c.language) }
+        val places = c.say(
+            en = if (visited == 1) "1 place" else "$visited places",
+            es = if (visited == 1) "1 sitio" else "$visited sitios",
+            it = if (visited == 1) "1 luogo" else "$visited luoghi",
+        )
+        val heard = when (stories) {
+            0 -> ""
+            1 -> c.say(en = " and one story", es = " y una historia", it = " e una storia")
+            else -> c.say(en = " and $stories stories", es = " y $stories historias", it = " e $stories storie")
+        }
+        val summary = c.say(
+            en = "That's the end of the itinerary: $places$heard" + (time?.let { " in $it." } ?: "."),
+            es = "Hasta aquí el itinerario: $places$heard" + (time?.let { " en $it." } ?: "."),
+            it = "Fine dell'itinerario: $places$heard" + (time?.let { " in $it." } ?: "."),
+        )
+        return summary + " " + c.say(en = "I hope you enjoyed it.", es = "Espero que lo hayas disfrutado.", it = "Spero ti sia piaciuto.")
+    }
 
     fun itineraryEnded(c: Context): String = c.say(
         en = "Itinerary finished.",
@@ -891,10 +940,25 @@ object Phrasebook {
      * El nombre como se dice: "The mosaics of the Basilica of St. Cecilia in
      * Trastevere" es una ficha, no algo que un guía diga en voz alta.
      */
+    /**
+     * El nombre, como mucho de seis palabras. Al recortar, sin el artículo del
+     * principio y sin acabar en «and», «al» o «di»: «The Basilica of Saints
+     * Nereus and» sonaba a frase cortada.
+     */
     fun shortName(place: Place): String {
-        val words = place.name.split(' ')
-        return if (words.size <= 6) place.name else words.take(6).joinToString(" ")
+        var words = place.name.split(' ').filter { it.isNotBlank() }
+        if (words.size <= MAX_NAME_WORDS) return place.name
+        if (words.first().lowercase() in ARTICLES) words = words.drop(1)
+        return words.take(MAX_NAME_WORDS).dropLastWhile { it.lowercase() in CONNECTORS }.joinToString(" ")
     }
+
+    private const val MAX_NAME_WORDS = 6
+    private val ARTICLES = setOf("the", "el", "la", "los", "las", "il", "lo", "le", "gli", "i")
+    private val CONNECTORS = setOf(
+        "and", "of", "the", "in", "at", "on", "a", "to",
+        "y", "e", "de", "del", "la", "el", "los", "las", "en", "al",
+        "di", "del", "della", "dei", "delle", "degli", "al", "alla", "ai", "in", "a", "il", "lo",
+    )
 
     /** "a, b; y c", con la conjunción del idioma. */
     private fun joined(c: Context, items: List<String>): String {

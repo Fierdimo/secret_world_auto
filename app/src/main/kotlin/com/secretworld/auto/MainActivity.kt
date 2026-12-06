@@ -259,6 +259,11 @@ class MainActivity : ComponentActivity() {
     private var passingPlaces: List<Place> = emptyList()
     private var passingPlacesKey: String? = null
     private var passingFetch: kotlinx.coroutines.Job? = null
+
+    // Lo que da de sí el viaje, para el cierre: ver itineraryFinished.
+    private var tourStartedAt = 0L
+    private val tourVisited = mutableSetOf<String>()
+    private val tourHeard = mutableSetOf<String>()
     private var moveOnJob: kotlinx.coroutines.Job? = null
     private var planJob: kotlinx.coroutines.Job? = null
     /** El itinerario que se enseña: propuesto, o el que está en curso. */
@@ -1800,7 +1805,7 @@ class MainActivity : ComponentActivity() {
                 // Una breve introducción y, cuando termine, la narración. Sin
                 // introducción, narrar sin más es la respuesta, como antes.
                 val intro = said ?: if (narration.isPrepared(command.place)) Phrasebook.playing(c, command.place) else Phrasebook.preparing(c, command.place)
-                narration.say(intro) { narration.listen(command.place) }
+                narration.say(intro) { hear(command.place) }
                 focusMapOn(command.place)
                 intro
             }
@@ -1829,7 +1834,7 @@ class MainActivity : ComponentActivity() {
                 translationOffered?.let { place ->
                     translationOffered = null
                     val intro = Phrasebook.translating(c, place)
-                    narration.say(intro) { narration.listen(place) }
+                    narration.say(intro) { hear(place) }
                     memory.focusOn(place)
                     return intro
                 }
@@ -1837,7 +1842,7 @@ class MainActivity : ComponentActivity() {
                 passingOffered?.takeIf { android.os.SystemClock.elapsedRealtime() - lastPassingAt < PASSING_ANSWER_MS }?.let { place ->
                     passingOffered = null
                     val intro = if (narration.needsTranslation(place)) Phrasebook.translating(c, place) else Phrasebook.playing(c, place)
-                    narration.say(intro) { narration.listen(place) }
+                    narration.say(intro) { hear(place) }
                     memory.focusOn(place)
                     return intro
                 }
@@ -1845,7 +1850,7 @@ class MainActivity : ComponentActivity() {
                 storyOffered?.let { stop ->
                     storyOffered = null
                     val intro = if (narration.needsTranslation(stop)) Phrasebook.translating(c, stop) else Phrasebook.playing(c, stop)
-                    narration.say(intro) { narration.listen(stop) }
+                    narration.say(intro) { hear(stop) }
                     memory.focusOn(stop)
                     return intro
                 }
@@ -2178,10 +2183,12 @@ class MainActivity : ComponentActivity() {
             flyover.value = null
             startTour(step.proposal)
             val first = step.proposal.stops.first()
-            // En silencio: el navegador ya habla al arrancar la ruta, y dos voces a
-            // la vez no se entienden. La frase queda solo en pantalla.
-            val reply = Phrasebook.itineraryStarted(c, first)
-            navigateTo(first, announce = false)
+            // El viaje en una frase, y después el navegador: dos voces a la vez
+            // no se entienden, así que la ruta se le pasa al terminar de hablar.
+            val way = onTheWay(c.here, first, step.proposal.stops)
+            val reply = Phrasebook.itineraryStarted(c, step.proposal.stops, step.proposal.minutes, way)
+            narration.say(reply)
+            navigateTo(first, announce = false, afterSpeech = true)
             reply
         }
         is ItineraryConversation.Step.Shelved -> {
@@ -2690,6 +2697,9 @@ class MainActivity : ComponentActivity() {
         // Lo dicho al pedir se aprende: la próxima vez no hace falta repetirlo.
         profiles.update { it.learn(proposal.request) }
         tour.value = Tour(proposal.stops)
+        tourStartedAt = android.os.SystemClock.elapsedRealtime()
+        tourVisited.clear()
+        tourHeard.clear()
         // Con el navegador delante, la posición sigue llegando: si no, la llegada no se veía.
         TripService.start(this)
         shownPlan.value = proposal
@@ -2733,17 +2743,21 @@ class MainActivity : ComponentActivity() {
         val next = current.advanced()
         if (next == null) {
             val floating = isInPictureInPictureMode
+            val minutes = ((android.os.SystemClock.elapsedRealtime() - tourStartedAt) / 60_000).toInt()
+            val summary = Phrasebook.itineraryFinished(c, tourVisited.size, tourHeard.size, minutes)
             endTour()
             endNavigation()
-            val reply = withNavigatorHint(Phrasebook.itineraryFinished(c), c, floating)
+            val reply = withNavigatorHint(summary, c, floating)
             narration.say(reply)
             return reply
         }
         tour.value = next
         arrivedAt = null
-        // Como al empezar: la ruta nueva la anuncia el navegador.
-        val reply = Phrasebook.nextStop(c, next.current, next.isLast)
-        navigateTo(next.current, announce = false)
+        // Como al empezar: primero qué viene y qué hay de camino, luego la ruta.
+        val way = onTheWay(vehicle.state.value.position, next.current, next.stops)
+        val reply = Phrasebook.nextStop(c, next.current, next.isLast, way)
+        narration.say(reply)
+        navigateTo(next.current, announce = false, afterSpeech = true)
         return reply
     }
 
@@ -2768,6 +2782,7 @@ class MainActivity : ComponentActivity() {
         val here = vehicle.state.value.position
         arrivedAt = stop.id
         Log.i("SWItinerary", "llegada a ${stop.name} (parada ${current.index + 1} de ${current.stops.size})")
+        tourVisited += stop.id
         profiles.update { it.visited(listOf(stop)) }
         val c = Phrasebook.Context(here, around, memory, language)
         if (catalogue.textFor(stop, language).isNullOrBlank()) {
@@ -2901,10 +2916,10 @@ class MainActivity : ComponentActivity() {
         }
         // Tocar "Escuchar" ya es pedirlo: no se pregunta, pero se avisa de la espera.
         if (narration.needsTranslation(place)) {
-            narration.say(Phrasebook.translating(c, place)) { narration.listen(place) }
+            narration.say(Phrasebook.translating(c, place)) { hear(place) }
             return
         }
-        narration.listen(place)
+        hear(place)
     }
 
     /**
@@ -3093,9 +3108,37 @@ class MainActivity : ComponentActivity() {
      * navegador del usuario. La propia —con OpenStreetMap— queda
      * solo para cuando no hay ninguno instalado.
      */
-    private fun navigateTo(place: Place, announce: Boolean = true) {
+    /**
+     * Lo que hay de camino hasta [to] y tiene historia: los sitios de alrededor,
+     * sin las paradas del itinerario.
+     */
+    private fun onTheWay(from: Coordinates, to: Place, stops: List<Place>): List<Place> {
+        if (!::catalogue.isInitialized) return emptyList()
+        val candidates = (passingPlaces + memory.listed).distinctBy { it.id }
+            .filterNot(PlaceKinds::isCityGuide)
+            .filter { !catalogue.textFor(it, language).isNullOrBlank() }
+        return com.secretworld.auto.domain.OnTheWay.between(from, to.position, candidates, exclude = stops.map { it.id }.toSet())
+            .also { if (it.isNotEmpty()) Log.i("SWItinerary", "de camino a ${to.name}: ${it.joinToString { p -> p.name }}") }
+    }
+
+    /** Narrar una historia entera. En un itinerario, se cuenta para el cierre. */
+    private fun hear(place: Place) {
+        if (tour.value != null) tourHeard += place.id
+        narration.listen(place)
+    }
+
+    /**
+     * [afterSpeech]: lo que se acaba de decir termina antes de pasarle la ruta
+     * al navegador, que habla al recibirla. Con tiempo máximo: si la voz falla,
+     * la ruta sale igual.
+     */
+    private fun navigateTo(place: Place, announce: Boolean = true, afterSpeech: Boolean = false) {
         memory.focusOn(place)
         lifecycleScope.launch {
+            if (afterSpeech) {
+                withTimeoutOrNull(SPEECH_START_MS) { narration.state.first { it !is NarrationController.State.Idle } }
+                withTimeoutOrNull(TOUR_SPEECH_WAIT_MS) { narration.state.first { it is NarrationController.State.Idle } }
+            }
             val here = vehicle.state.value.position
             val c = Phrasebook.Context(here, memory.listed, memory, language)
             // Con navegador, nada que decir: su voz anuncia la ruta, y la nuestra
@@ -3493,6 +3536,8 @@ class MainActivity : ComponentActivity() {
         /** Lo más que se espera a que termine una frase antes de abrir el navegador. */
         const val SPEECH_WAIT_MS = 12_000L
         const val SPEECH_START_MS = 1_500L
+        /** La frase de un itinerario —arranque o siguiente parada— es más larga que una respuesta. */
+        const val TOUR_SPEECH_WAIT_MS = 20_000L
         /** Silencio que cuenta como final de una narración, no como la pausa tras la introducción. */
         const val FOCUS_SETTLE_MS = 1_500L
         const val MODEL_MIN_WORDS = 2
