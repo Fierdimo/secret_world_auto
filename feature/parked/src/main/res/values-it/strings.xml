@@ -42,4 +42,9 @@
     <string name="sight">Luogo di interesse</string>
     <string name="show_map">Mostra sulla mappa</string>
     <string name="hide_map">Nascondi mappa</string>
+    <string name="source_wikipedia">Testo: Wikipedia, CC BY-SA 4.0</string>
+    <string name="source_osm">Dati: © contributori di OpenStreetMap</string>
+    <string name="source_photo">Foto: %1$s</string>
+    <string name="credits">Crediti e licenze</string>
+    <string name="credits_photos">Foto: Wikimedia Commons, con autore e licenza in ogni luogo</string>
 </resources>

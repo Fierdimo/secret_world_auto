@@ -30,7 +30,12 @@ data class ModelPack(
      * si la descarga se corta, sigue donde se quedó.
      */
     val archive: Boolean = true,
-)
+) {
+    /** Para los créditos: "NVIDIA NeMo · CC-BY-4.0", de "CC-BY-4.0 (NVIDIA NeMo)". */
+    val credit: String
+        get() = licence.substringAfter('(', "").removeSuffix(")").takeIf { it.isNotBlank() }
+            ?.let { "$it · ${licence.substringBefore(" (")}" } ?: licence
+}
 
 object ModelCatalog {
 
@@ -82,7 +87,7 @@ object ModelCatalog {
         bytes = 391640710L,
         sha256 = "e0ccd7250f6e8396d78ae1014a8c14c61f264c7698d509f49f0aaf6a0bf2e244",
         marker = "model.task",
-        licence = "Gemma Terms of Use",
+        licence = "Gemma Terms of Use (Gemma 3)",
     )
 
     /**
@@ -140,6 +145,9 @@ object ModelCatalog {
     fun asrFor(language: VoiceLanguage): ModelPack =
         if (language == VoiceLanguage.ITALIAN) ASR_EU else ASR
 
+    /** Todos: para saber cuáles hay que nombrar en los créditos. */
+    val all: List<ModelPack> get() = listOf(KWS_EN, VAD, ASR, ASR_EU, DENOISER, LLM, LLM_GEMMA4)
+
     /** Una dirección completa va tal cual; una relativa, al CDN. */
     fun urlFor(pack: ModelPack): String = if (pack.url.startsWith("https://")) pack.url else "$baseUrl/${pack.url}"
 }
@@ -170,6 +178,9 @@ class ModelStore(private val context: Context) {
         listOfNotNull(installDir(pack), sideloadDir(pack)).firstOrNull { File(it, pack.marker).isFile }
 
     fun isAvailable(pack: ModelPack): Boolean = dirFor(pack) != null
+
+    /** Quién hizo cada modelo que hay en el dispositivo, y su licencia: los créditos de Ajustes. */
+    fun credits(): List<String> = ModelCatalog.all.filter { isAvailable(it) || isBundled(it) }.map { it.credit }.distinct()
 
     fun missing(packs: List<ModelPack>): List<ModelPack> = packs.filterNot(::isAvailable)
 

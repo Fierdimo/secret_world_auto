@@ -165,6 +165,7 @@ import com.secretworld.auto.feature.voice.SharedRemoteLanguageModel
 import com.secretworld.auto.feature.voice.HandsFree
 import com.secretworld.auto.feature.voice.ModelCatalog
 import com.secretworld.auto.feature.voice.ModelStore
+import com.secretworld.auto.feature.voice.VoiceCatalog
 import com.secretworld.auto.feature.voice.SharedLanguageModel
 import com.secretworld.auto.feature.voice.VoiceInstaller
 import com.secretworld.auto.feature.voice.NarrationController
@@ -331,6 +332,26 @@ class MainActivity : ComponentActivity() {
     /** Las imágenes encontradas para sitios que no traían la suya, por id. */
     private val images = MutableStateFlow<Map<String, String>>(emptyMap())
     private val picturing = mutableSetOf<String>()
+
+    /**
+     * Los créditos de Ajustes: de quién es lo que la app usa y con qué licencia.
+     * Solo lo que se usa: la voz y los modelos, si están en el dispositivo; el
+     * mapa, si la build lo dibuja.
+     */
+    private fun credits(photos: String): List<String> {
+        val models = ModelStore(this).credits()
+        val voice = VoiceCatalog.packFor(language)?.credit
+            ?.takeIf { it.isNotBlank() && narration.voiceInstalled && !narration.speaksLive }
+        return listOfNotNull(
+            "© OpenStreetMap contributors · ODbL",
+            "OpenFreeMap · OpenMapTiles · MapLibre".takeIf { com.secretworld.auto.map.hasSpotMap },
+            "Nominatim · Photon · OSRM",
+            "Wikipedia · CC BY-SA 4.0",
+            "Wikidata · CC0",
+            photos,
+            voice,
+        ) + models + listOfNotNull("sherpa-onnx · Apache 2.0".takeIf { voice != null || models.isNotEmpty() })
+    }
 
     /** El tema elegido en Ajustes; si no se ha elegido, el del sabor. */
     private fun darkTheme(): Boolean = settingsPrefs.getBoolean(DARK_THEME, resources.getBoolean(R.bool.dark_theme))
@@ -1709,22 +1730,30 @@ class MainActivity : ComponentActivity() {
                 },
             )
 
-            is Panel.Detail -> PlaceDetailPanel(
-                place = panel.place,
-                onListen = { play(panel.place) }.takeUnless { narration.silent.collectAsState().value },
-                onNavigate = {
-                    navigateTo(panel.place)
-                    onPanel(Panel.Home)
-                },
-                onClose = { onPanel(Panel.Home) },
-                // El sitio en el mapa, si la build lo tiene: no en el vehículo, donde
-                // el mapa es del navegador.
-                map = if (com.secretworld.auto.map.hasSpotMap) {
-                    { modifier -> com.secretworld.auto.map.SpotMap(panel.place.position, modifier) }
-                } else {
-                    null
-                },
-            )
+            is Panel.Detail -> {
+                // Con la foto que se encontró, y su autor sobre esa misma foto.
+                val shown = panel.place.pictured(images.collectAsState().value)
+                PlaceDetailPanel(
+                    place = shown,
+                    onListen = { play(panel.place) }.takeUnless { narration.silent.collectAsState().value },
+                    onNavigate = {
+                        navigateTo(panel.place)
+                        onPanel(Panel.Home)
+                    },
+                    onClose = { onPanel(Panel.Home) },
+                    // El sitio en el mapa, si la build lo tiene: no en el vehículo, donde
+                    // el mapa es del navegador.
+                    map = if (com.secretworld.auto.map.hasSpotMap) {
+                        { modifier -> com.secretworld.auto.map.SpotMap(panel.place.position, modifier) }
+                    } else {
+                        null
+                    },
+                    // Quién hizo la foto: se averigua al abrir la ficha, no al buscarla.
+                    photoCredit = androidx.compose.runtime.produceState<String?>(null, shown.imageUrl) {
+                        value = shown.imageUrl?.let { placeImages.credit(it) }
+                    }.value,
+                )
+            }
 
             Panel.Itinerary -> ItineraryPanel(
                 title = upcoming.firstOrNull()?.city.let { city ->
@@ -1769,6 +1798,10 @@ class MainActivity : ComponentActivity() {
                 onNavigator = ::setNavigator,
                 passingCues = passingCuesOn.collectAsState().value,
                 onPassingCues = ::setPassingCues,
+                // Mira qué hay en disco: una vez al abrir Ajustes, no en cada recomposición.
+                credits = stringResource(com.secretworld.auto.feature.parked.R.string.credits_photos).let { photos ->
+                    androidx.compose.runtime.remember(photos) { credits(photos) }
+                },
                 understanding = understandingSetting(
                     Gemma4Download.state(this).collectAsState().value,
                     understandingOn.collectAsState().value,

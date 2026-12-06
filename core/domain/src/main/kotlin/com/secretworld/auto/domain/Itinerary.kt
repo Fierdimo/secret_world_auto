@@ -486,7 +486,7 @@ object ItineraryDesigner {
      * Wikipedia un artículo largo suele ser un sitio importante.
      */
     private fun weight(place: Place, request: ItineraryRequest): Double {
-        val editorial = if (place.id.startsWith(WIKIPEDIA_PREFIX)) 0.0 else 1.0
+        val editorial = if (place.isFromWikipedia) 0.0 else 1.0
         val liked = PlaceKinds.interestsOf(place).count(request.interests::contains) * 0.5
         val depth = (place.summary?.length ?: 0) / 4000.0
         // Lo que nombró: quien pide castillos quiere el castillo, no "algo de historia".
@@ -506,7 +506,6 @@ object ItineraryDesigner {
     private const val DEFAULT_STAY = 30
     /** Más paradas no se recorren con gusto en una tarde, ni se recuerdan. */
     private const val NORMAL_STOPS = 6
-    private const val WIKIPEDIA_PREFIX = "wiki:"
 
 }
 

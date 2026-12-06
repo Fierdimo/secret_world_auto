@@ -95,6 +95,8 @@ fun PlaceDetailPanel(
     partners: List<PartnerInfo> = emptyList(),
     /** Un mapa que señala el sitio; `null` si la build no tiene mapa propio. */
     map: (@Composable (Modifier) -> Unit)? = null,
+    /** Autor y licencia de la foto, "Jane Doe · CC BY-SA 4.0"; `null` si no se sabe o no hace falta. */
+    photoCredit: String? = null,
 ) {
     val d = CarTheme.dimens
     // Lo que salió de una búsqueda —un restaurante, una gasolinera— no tiene
@@ -118,6 +120,17 @@ fun PlaceDetailPanel(
         val wide = maxWidth > maxHeight * WIDE_RATIO
         val heroHeight = maxHeight * (if (wide) HERO_SHARE_WIDE else HERO_SHARE_NARROW)
         val story = place.summary?.takeIf { it.isNotBlank() }
+        // De dónde salen el texto y la foto; se les guarda sitio al contar las líneas.
+        val sources = listOfNotNull(
+            when {
+                story != null && place.isFromWikipedia -> stringResource(R.string.source_wikipedia)
+                // Lo de una búsqueda —nombre, tipo, dirección— es de OpenStreetMap.
+                place.kind != null -> stringResource(R.string.source_osm)
+                else -> null
+            },
+            photoCredit?.takeIf { place.imageUrl != null }?.let { stringResource(R.string.source_photo, it) },
+        )
+        val sourcesRoom = sourcesHeight(sources.size)
         val reading: @Composable (Int) -> Unit = { lines ->
             story?.let { Story(it, lines) }
             if (partners.isNotEmpty()) {
@@ -128,6 +141,7 @@ fun PlaceDetailPanel(
                     Spacer(Modifier.height(d.spaceXs))
                 }
             }
+            Sources(sources)
             Spacer(Modifier.height(d.spaceM))
         }
         val mapShape = RoundedCornerShape(d.cardCorner)
@@ -149,7 +163,7 @@ fun PlaceDetailPanel(
                     // Tantas líneas como quepan en la columna: un recorte fijo dejaba
                     // media columna vacía.
                     BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
-                        val lines = linesFitting(maxHeight - toggleHeight())
+                        val lines = linesFitting(maxHeight - toggleHeight() - sourcesRoom)
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) { reading(lines) }
                     }
                     map(Modifier.weight(1f).fillMaxHeight().clip(mapShape))
@@ -162,7 +176,7 @@ fun PlaceDetailPanel(
                 var shown by rememberSaveable(place.id) { mutableStateOf(story == null && partners.isEmpty()) }
                 val mapHeight = this@BoxWithConstraints.maxHeight * MAP_SHARE_NARROW
                 val lines = linesFitting(
-                    bodyHeight - d.spaceS * 2 - toggleHeight() -
+                    bodyHeight - d.spaceS * 2 - toggleHeight() - sourcesRoom -
                         (if (map != null) toggleHeight() + d.spaceXs else 0.dp) -
                         (if (map != null && shown) mapHeight + d.spaceS + d.spaceXs else 0.dp),
                 )
@@ -392,6 +406,27 @@ private fun Story(text: String, previewLines: Int) {
     )
 }
 
+/**
+ * De dónde salen el texto y la foto, al pie de lo que se lee: lo piden sus
+ * licencias (CC BY-SA la de Wikipedia, la de cada foto la suya, ODbL la de
+ * OpenStreetMap). Pequeño y apagado: está para quien lo busque.
+ */
+@Composable
+private fun Sources(lines: List<String>) {
+    if (lines.isEmpty()) return
+    val d = CarTheme.dimens
+    Spacer(Modifier.height(d.spaceS))
+    lines.forEach { line ->
+        Text(
+            text = line,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
 /** "Ver más" o "Ver menos" con su chevron, que gira al cambiar. */
 @Composable
 private fun Toggle(label: String, up: Boolean, onClick: () -> Unit) {
@@ -507,6 +542,17 @@ private fun linesFitting(height: androidx.compose.ui.unit.Dp): Int {
     val line = remember(style, density) { measurer.measure("Ag\nAg", style).size.height / 2f }
     val room = with(density) { height.toPx() }
     return (room / line).toInt().coerceAtLeast(MIN_STORY_LINES)
+}
+
+/** Lo que ocupan [count] líneas de [Sources], con su margen. */
+@Composable
+private fun sourcesHeight(count: Int): androidx.compose.ui.unit.Dp {
+    if (count == 0) return 0.dp
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val style = MaterialTheme.typography.bodySmall
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val line = remember(style, density) { with(density) { measurer.measure("Ag", style).size.height.toDp() } }
+    return CarTheme.dimens.spaceS + line * count
 }
 
 /** Lo que ocupa "Ver más" o "Ver mapa" con su margen. */

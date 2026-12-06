@@ -87,6 +87,8 @@ fun SettingsPanel(
     understanding: Understanding? = null,
     onDownloadUnderstanding: () -> Unit = {},
     onUnderstanding: (Boolean) -> Unit = {},
+    /** De quién son los datos, los modelos y las voces que se usan, con su licencia; vacío, no sale. */
+    credits: List<String> = emptyList(),
 ) {
     val d = CarTheme.dimens
     Column(
@@ -190,6 +192,16 @@ fun SettingsPanel(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        // Lo que piden las licencias de lo que se usa: OpenStreetMap, Wikipedia,
+        // las fotos, los modelos. Solo lo que esta app usa de verdad.
+        if (credits.isNotEmpty()) {
+            Spacer(Modifier.height(d.spaceL))
+            SectionLabel(stringResource(R.string.credits))
+            credits.forEach { line ->
+                Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
 
         if (testing.isNotEmpty() || testingStatus != null) {
             Spacer(Modifier.height(d.spaceL))

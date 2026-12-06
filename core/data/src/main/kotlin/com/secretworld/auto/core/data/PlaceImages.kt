@@ -12,6 +12,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -60,6 +61,36 @@ class PlaceImages(
         val sight = place.kind == null
         val found = if (sight) photoOf(place, language) else null
         found?.also { memory.put(KEY + place.id, it) }
+    }
+
+    /**
+     * Quién hizo la foto y con qué licencia, si es de Wikimedia: "Jane Doe ·
+     * CC BY-SA 4.0". Casi todas piden que se diga; `null` si no es de allí o
+     * no se pudo saber. Lo averiguado se recuerda, como la imagen.
+     */
+    suspend fun credit(url: String): String? = withContext(Dispatchers.IO) {
+        memory.get(CREDIT + url)?.let { return@withContext it.ifEmpty { null } }
+        val file = WikimediaFile.of(url) ?: return@withContext null
+        // Sin red no se recuerda nada: se vuelve a intentar la próxima vez.
+        val found = runCatching { creditOf(file) }.getOrElse { return@withContext null }
+        memory.put(CREDIT + url, found.orEmpty())
+        found
+    }
+
+    private fun creditOf(file: WikimediaFile): String? {
+        val url = "https://${file.host}/w/api.php".toHttpUrl().newBuilder()
+            .addQueryParameter("action", "query")
+            .addQueryParameter("titles", "File:${file.name}")
+            .addQueryParameter("prop", "imageinfo")
+            .addQueryParameter("iiprop", "extmetadata")
+            .addQueryParameter("iiextmetadatafilter", "Artist|LicenseShortName")
+            .addQueryParameter("format", "json")
+            .build().toString()
+        val page = json.parseToJsonElement(get(url)).jsonObject["query"]?.jsonObject?.get("pages")?.jsonObject
+            ?.values?.firstOrNull()?.jsonObject ?: return null
+        val meta = page["imageinfo"]?.jsonArray?.firstOrNull()?.jsonObject?.get("extmetadata")?.jsonObject ?: return null
+        fun field(name: String) = meta[name]?.jsonObject?.get("value")?.jsonPrimitive?.content
+        return creditLine(field("Artist"), field("LicenseShortName"))
     }
 
     private fun photoOf(place: Place, language: VoiceLanguage): String? =
@@ -163,9 +194,60 @@ class PlaceImages(
          * vale. v3: sin las vistas de satélite de Mapbox.
          */
         const val KEY = "v3:"
+        const val CREDIT = "credit:"
         const val ARTICLE_RADIUS_M = 1_500.0
         const val COMMONS_RADIUS_M = 120
         /** Ficheros de Commons que no son una foto del sitio. */
         val NOT_A_PHOTO = listOf(".svg", "map", "mapa", "logo", "plano", "escudo", "flag", "bandera")
     }
 }
+
+/**
+ * Un fichero de Wikimedia sacado de la dirección de su imagen, y en qué wiki
+ * vive: casi siempre Commons, pero un artículo puede usar una foto subida solo
+ * a su Wikipedia.
+ */
+internal data class WikimediaFile(val name: String, val host: String) {
+    companion object {
+        /**
+         * Entiende las dos formas que usa la app: `commons.wikimedia.org/wiki/Special:FilePath/X.jpg`
+         * y `upload.wikimedia.org/wikipedia/<wiki>/[thumb/]a/ab/X.jpg[/480px-X.jpg]` (o `thumb.wikimedia.org`).
+         */
+        fun of(url: String): WikimediaFile? {
+            val parsed = url.toHttpUrlOrNull() ?: return null
+            val path = parsed.pathSegments
+            if (parsed.host == "commons.wikimedia.org") {
+                val at = path.indexOf("Special:FilePath")
+                return path.getOrNull(at + 1)?.takeIf { at >= 0 && it.isNotBlank() }?.let { WikimediaFile(it, COMMONS) }
+            }
+            if (parsed.host !in UPLOAD_HOSTS || path.size < 5 || path[0] != "wikipedia") return null
+            val wiki = path[1]
+            val rest = path.drop(2)
+            // a/ab/X.jpg, o thumb/a/ab/X.jpg/480px-X.jpg: el nombre va tras las dos carpetas.
+            val name = (if (rest.first() == "thumb") rest.getOrNull(3) else rest.getOrNull(2)) ?: return null
+            val host = if (wiki == "commons") COMMONS else "$wiki.wikipedia.org"
+            return WikimediaFile(name, host)
+        }
+
+        private const val COMMONS = "commons.wikimedia.org"
+        /** Donde sirve Wikimedia los ficheros; las miniaturas, a veces desde el segundo. */
+        private val UPLOAD_HOSTS = setOf("upload.wikimedia.org", "thumb.wikimedia.org")
+    }
+}
+
+/**
+ * "Autor · Licencia", con el autor sin el HTML con que lo da Wikimedia y
+ * recortado: a veces es un párrafo entero. `null` si no hay ninguno de los dos.
+ */
+internal fun creditLine(artist: String?, licence: String?): String? {
+    val who = artist
+        ?.replace(Regex("<[^>]*>"), " ")
+        ?.replace("&amp;", "&")?.replace("&quot;", "\"")?.replace("&#039;", "'")?.replace("&nbsp;", " ")
+        ?.replace(Regex("\\s+"), " ")?.trim()
+        ?.let { if (it.length > MAX_ARTIST) it.take(MAX_ARTIST - 1).trimEnd() + "…" else it }
+        ?.takeIf { it.isNotBlank() }
+    val what = licence?.trim()?.takeIf { it.isNotBlank() }
+    return listOfNotNull(who, what).joinToString(" · ").ifEmpty { null }
+}
+
+private const val MAX_ARTIST = 40

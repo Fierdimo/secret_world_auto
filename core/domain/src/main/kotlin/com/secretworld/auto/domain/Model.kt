@@ -77,6 +77,14 @@ data class Place(
     val address: String? = null,
 ) {
     fun hasNarrationIn(language: VoiceLanguage): Boolean = language in languages
+
+    /** Si la ficha viene de Wikipedia: su texto es CC BY-SA y hay que decirlo al enseñarlo. */
+    val isFromWikipedia: Boolean get() = id.startsWith(WIKIPEDIA_PREFIX)
+
+    companion object {
+        /** El principio del id de lo que viene de Wikipedia ("wiki:es:1488483"). */
+        const val WIKIPEDIA_PREFIX = "wiki:"
+    }
 }
 
 /** Estado del vehículo, tal y como lo necesita el dominio. */

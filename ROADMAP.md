@@ -151,7 +151,9 @@ sin red en una zona ya visitada.
 - [ ] Pruebas en coche real o devbox: en marcha, llegada a paradas, pantalla
       partida, sin cobertura.
 - [ ] Auditoría de distracción y de permisos.
-- [ ] Licencias y créditos: voz italiana, Wikimedia, OpenStreetMap.
+- [x] Licencias y créditos: Wikipedia y el autor de cada foto en la ficha,
+      OpenStreetMap en lo que viene de una búsqueda, y la lista completa en
+      Ajustes. Queda confirmar la licencia de la voz italiana (arriba).
 - [ ] Privacidad y consentimiento de ubicación y micrófono.
 - [ ] Envío al App Market e iteración sobre la revisión.
 

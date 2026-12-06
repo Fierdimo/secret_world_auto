@@ -25,6 +25,8 @@ data class VoicePack(
      * de voz no tendría efecto.
      */
     val model: String? = null,
+    /** Para los créditos de Ajustes: de quién es la voz. */
+    val credit: String = "",
 )
 
 object VoiceCatalog {
@@ -42,6 +44,7 @@ object VoiceCatalog {
             bytes = 22546958L,
             sha256 = "f1208531b2092e078d29a0d1293a0e2943ff8ba3df5514f7252b0331df81129a",
             licence = "LJ Speech, dominio publico",
+            credit = "Piper · LJ Speech",
         ),
         VoicePack(
             language = VoiceLanguage.SPANISH,
@@ -52,6 +55,7 @@ object VoiceCatalog {
             // (es_MX, medium) y sonaba con una prosodia rara; aquí manda la
             // velocidad de respuesta sobre la calidad de la voz.
             licence = "carlfm (es_ES, x_low), dominio público",
+            credit = "Piper · carlfm",
         ),
         VoicePack(
             language = VoiceLanguage.ITALIAN,
@@ -63,6 +67,7 @@ object VoiceCatalog {
             sha256 = "0b915ff6d056e4cf497837e8185dc60f9dc645c6b213e6efc7ec5f6c8e8370c4",
             licence = "M-AILABS (riccardo, x_low), por confirmar",
             model = "it_IT-riccardo-x_low.onnx",
+            credit = "Piper · M-AILABS (riccardo)",
         ),
     )
 

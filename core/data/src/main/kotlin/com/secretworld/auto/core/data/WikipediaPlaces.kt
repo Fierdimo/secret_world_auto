@@ -114,7 +114,7 @@ class WikipediaPlaces(
         val places = chosen.mapNotNull { (key, hit) ->
             val (wiki, page) = pages[key] ?: return@mapNotNull null
             Place(
-                id = "wiki:$key",
+                id = "${Place.WIKIPEDIA_PREFIX}$key",
                 name = spokenTitle(page.title),
                 position = hit.position,
                 narrationSeconds = (page.extract.split(' ').size / WORDS_PER_SECOND).toInt().coerceAtLeast(10),
