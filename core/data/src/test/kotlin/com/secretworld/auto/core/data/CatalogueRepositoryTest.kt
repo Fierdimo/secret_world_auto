@@ -95,5 +95,25 @@ class CatalogueRepositoryTest {
         assertEquals(place.summary, repository.textFor(place, com.secretworld.auto.domain.VoiceLanguage.ENGLISH))
     }
 
+    @Test
+    fun `dos articulos de Wikipedia con el mismo nombre salen una vez, el mas cercano`() = runTest {
+        // Dos elementos de Wikidata cuyo artículo se titula igual: pasó con la
+        // Domus Aurea, que salía dos veces en el itinerario.
+        val cache = PlaceCache(java.nio.file.Files.createTempDirectory("places").toFile())
+        val far = place("wiki:Q2", "Domus Aurea", Coordinates(41.8917, 12.4954))
+        val near = place("wiki:Q1", "domus aurea ", Coordinates(41.8930, 12.4970))
+        val other = place("wiki:Q3", "Baths of Titus", Coordinates(41.8925, 12.4960))
+        cache.around(rome, "wikidata", com.secretworld.auto.domain.VoiceLanguage.ENGLISH) { listOf(far, near, other) }
+
+        // Con lo guardado en la caché no se llega a pedir nada a Wikipedia.
+        val places = CatalogueRepository(FakeApi(response = okResponse()), WikipediaPlaces(), cache).nearby(rome).places
+
+        assertEquals(listOf("wiki:Q1"), places.filter { it.name.trim().equals("Domus Aurea", ignoreCase = true) }.map { it.id })
+        assertTrue(places.any { it.name == "Baths of Titus" })
+    }
+
+    private fun place(id: String, name: String, position: Coordinates) =
+        com.secretworld.auto.domain.Place(id, name, position, 60, setOf(com.secretworld.auto.domain.VoiceLanguage.ENGLISH))
+
     private fun assertNull(value: Any?) = kotlin.test.assertNull(value)
 }

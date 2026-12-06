@@ -118,6 +118,10 @@ class CatalogueRepository(
         val known = nearEnough.map { normalise(it.name) }
         val extra = around.places
             .filterNot { wikiPlace -> known.any { it.contains(normalise(wikiPlace.name)) || normalise(wikiPlace.name).contains(it) } }
+            // Dos elementos de Wikidata pueden acabar en artículos con el mismo
+            // título (la Domus Aurea salía dos veces): se queda el más cercano.
+            .sortedBy { position.distanceTo(it.position) }
+            .distinctBy { it.name.lowercase().trim() }
             // El catálogo trae ciudad; Wikipedia la sabe aparte. Que todos digan la misma.
             .map { if (it.city == null) it.copy(city = nearEnough.firstOrNull()?.city ?: around.city) else it }
         val merged = (nearEnough + extra).sortedBy { position.distanceTo(it.position) }
