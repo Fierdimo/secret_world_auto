@@ -76,8 +76,11 @@ conteste.
       [PLAN](PLAN.md), al día.
 - [x] Probar en el emulador *(2026‑12‑03, reinstalado)*: conexión con el coche y
       aviso de ruta imposible. La marcha no se puede simular en esta imagen.
-- [ ] Interfaz según el modo: comprobar qué cambia al conducir y que no quede
-      nada que distraiga.
+- [x] **Interfaz según el modo** *(2026‑12‑06)*: revisada pantalla a pantalla
+      en el emulador con el coche simulado. Sin animaciones al conducir, la
+      ficha cerrada venga de donde venga, y «Mis itinerarios» y la vista del
+      itinerario con los mismos límites que la lista. Ver
+      [docs/DRIVING-RESTRICTIONS.md](docs/DRIVING-RESTRICTIONS.md).
 - [ ] Licencia de la voz italiana (M‑AILABS) para uso comercial.
 
 **Hito 1**: un APK de publicación limpio, con la conducción y la navegación

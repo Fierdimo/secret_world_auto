@@ -200,9 +200,13 @@ fun BoxScope.HomeOverlay(
         // Al conducir, contenido limitado: solo los más cercanos.
         val places = (if (searching) emptyList() else search?.places ?: nearby).take(limits.maxItems)
         val list = rememberLazyListState()
+        val still = Motion.reduced
         LaunchedEffect(selected?.id) {
             val at = places.indexOfFirst { it.id == selected?.id }
-            if (at >= 0) list.animateScrollToItem(at + if (touring) 1 else 0)
+            if (at >= 0) {
+                val row = at + if (touring) 1 else 0
+                if (still) list.scrollToItem(row) else list.animateScrollToItem(row)
+            }
         }
         // Al cambiar lo más cercano —el coche se ha movido—, arriba: la lista
         // conservaba el desplazamiento y lo de al lado quedaba fuera de la vista,
@@ -227,7 +231,7 @@ fun BoxScope.HomeOverlay(
             }
             itemsIndexed(places, key = { _, place -> place.id }) { index, place ->
                 PlaceLine(
-                    modifier = Modifier.animateItem().entering(entrance, index),
+                    modifier = reorderable(still).entering(entrance, index),
                     place = place,
                     origin = origin,
                     selected = place.id == selected?.id,
@@ -240,7 +244,8 @@ fun BoxScope.HomeOverlay(
                 )
             }
         }
-        notices.forEach { notice ->
+        // Pedir un permiso es configurar y abre un diálogo del sistema: parado.
+        notices.takeUnless { limits.noSetup }.orEmpty().forEach { notice ->
             Spacer(Modifier.height(d.spaceXs))
             PermissionCard(notice)
         }

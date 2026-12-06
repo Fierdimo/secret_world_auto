@@ -872,9 +872,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             // Oscuro y a tamaño de coche en el vehículo; claro y a tamaño de móvil
             // en la demo: ver `R.bool.dark_theme` y `R.bool.handheld`.
-            SecretWorldTheme(darkTheme = dark, handheld = resources.getBoolean(R.bool.handheld)) {
+            val mode by modeController.mode.collectAsState()
+            SecretWorldTheme(darkTheme = dark, handheld = resources.getBoolean(R.bool.handheld), still = mode == DrivingMode.DRIVING) {
                 val vehicleState by vehicle.state.collectAsState()
-                val mode by modeController.mode.collectAsState()
                 val narrationState by narration.state.collectAsState()
                 val modelsPercentNow by modelsPercent.collectAsState()
                 val micOn by micGranted.collectAsState()
@@ -1313,6 +1313,17 @@ class MainActivity : ComponentActivity() {
                 val menuCtx = Phrasebook.Context(vehicleState.position, upcoming, memory, language)
                 // Al conducir, lo que el coche restringe: sin ajustes, la lista corta, sin filtros.
                 val limits = vehicleState.activeLimits
+                // Lo que no se puede tener abierto al conducir se cierra, venga de
+                // donde venga: un toque, la voz o "escuchar" desde fuera. La ficha
+                // de un sitio deja paso al sitio elegido en la lista, con sus botones.
+                LaunchedEffect(panel, limits) {
+                    val blocked = when (val open = panel) {
+                        is Panel.Detail -> limits.limitContent.also { if (it) homeSelected.value = open.place }
+                        Panel.Settings, Panel.Itinerary -> limits.noSetup
+                        Panel.Home -> false
+                    }
+                    if (blocked) panel = Panel.Home
+                }
                 val menuEntries = if (limits.noSetup) emptyList() else listOf(
                     MenuEntry(MenuIcon.ITINERARIES, myItineraries(language)) {
                         answer = openLibrary(menuCtx).ifEmpty { null }
@@ -1381,7 +1392,10 @@ class MainActivity : ComponentActivity() {
                         var lastTour by remember { mutableStateOf<TourUi?>(null) }
                         (tourUi ?: draftUi.takeIf { draftNow })?.let { lastTour = it }
                         TourFlyover(
-                            state = itineraryMap?.pictured(imgs)?.copy(city = where) ?: FlyoverState(
+                            // Conduciendo no se arma el itinerario: sin los "+" de alrededor,
+                            // que además tapaban el mapa.
+                            state = itineraryMap?.pictured(imgs)?.copy(city = where)
+                                ?.let { if (limits.noSetup) it.copy(candidates = emptyList()) else it } ?: FlyoverState(
                                 start = vehicleState.position,
                                 stops = emptyList(),
                                 times = emptyList(),
@@ -1477,6 +1491,7 @@ class MainActivity : ComponentActivity() {
                                                     },
                                                     onBuild = { answer = buildItinerary(c) },
                                                     onClose = ::closeLibrary,
+                                                    limits = limits,
                                                 )
                                             }
                                             HudScreen.ITINERARY -> lastTour?.let { ui ->
@@ -1486,6 +1501,7 @@ class MainActivity : ComponentActivity() {
                                                     speaking = narrationState is NarrationController.State.Speaking && !(narrationState as NarrationController.State.Speaking).preparing ||
                                                         narrationState is NarrationController.State.Playing,
                                                     onClose = ::closeItineraryView,
+                                                    limits = limits,
                                                 )
                                             }
                                         }
@@ -1520,8 +1536,9 @@ class MainActivity : ComponentActivity() {
                                 activeSearch = searchShown,
                                 radiusKm = radiusKm,
                                 // Sin mapa en el que señalarlo, tocar un sitio abre su ficha.
-                                selected = null,
-                                onSelect = { panel = Panel.Detail(it) },
+                                // Conduciendo, no hay ficha: se elige, con sus botones.
+                                selected = if (limits.limitContent) homeAt?.takeIf { chosen -> places.any { it.id == chosen.id } } else null,
+                                onSelect = { if (limits.limitContent) homeSelected.value = it else panel = Panel.Detail(it) },
                                 onDetails = { panel = Panel.Detail(it) },
                                 onListen = { play(it) },
                                 onNavigate = { navigateTo(it) },

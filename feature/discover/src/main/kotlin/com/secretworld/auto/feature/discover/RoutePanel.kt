@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import com.secretworld.auto.core.designsystem.CarButton
 import com.secretworld.auto.core.designsystem.CarSecondaryButton
 import com.secretworld.auto.core.designsystem.CarTheme
+import com.secretworld.auto.core.designsystem.Motion
 import com.secretworld.auto.core.designsystem.panelInsetsPadding
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.DrivingMode
@@ -734,7 +735,7 @@ internal fun VoiceStatusChip(status: VoiceStatus, labelled: Boolean = true) {
     val pulse = rememberInfiniteTransition(label = "voz")
     val alpha by pulse.animateFloat(
         initialValue = 1f,
-        targetValue = if (status == VoiceStatus.HEARING || status == VoiceStatus.YOUR_TURN) 0.25f else 1f,
+        targetValue = if (!Motion.reduced && (status == VoiceStatus.HEARING || status == VoiceStatus.YOUR_TURN)) 0.25f else 1f,
         animationSpec = infiniteRepeatable(tween(PULSE_MS), RepeatMode.Reverse),
         label = "latido",
     )

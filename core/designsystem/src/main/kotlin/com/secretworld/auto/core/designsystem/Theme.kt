@@ -69,6 +69,12 @@ fun SecretWorldTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     /** Medidas de móvil en vez de pantalla de coche. Ver [CarMetrics]. */
     handheld: Boolean = false,
+    /**
+     * Sin animaciones aunque el sistema las tenga: al conducir. Las guías de
+     * Pleos piden menos animaciones y transiciones en marcha, y así lo cumple
+     * todo lo que anima con [Motion], sin que cada pantalla lo mire.
+     */
+    still: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     // Todo se deriva del tamaño de ventana. Una pantalla nueva no necesita código
@@ -105,7 +111,8 @@ fun SecretWorldTheme(
     }
 
     val colors = if (darkTheme) DarkColors else LightColors
-    val reducedMotion = remember { systemReducesMotion() }
+    val systemReduces = remember { systemReducesMotion() }
+    val reducedMotion = systemReduces || still
     CompositionLocalProvider(LocalCarMetrics provides metrics, LocalDarkTheme provides darkTheme, LocalReducedMotion provides reducedMotion) {
         MaterialTheme(
             colorScheme = colors,

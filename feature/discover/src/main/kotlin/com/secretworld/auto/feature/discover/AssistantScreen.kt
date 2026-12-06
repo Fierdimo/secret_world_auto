@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -59,6 +60,7 @@ import com.secretworld.auto.core.designsystem.entering
 import com.secretworld.auto.core.designsystem.panelInsetsPadding
 import com.secretworld.auto.core.designsystem.rememberListEntrance
 import com.secretworld.auto.domain.Coordinates
+import com.secretworld.auto.domain.DrivingLimits
 import com.secretworld.auto.domain.DrivingMode
 import com.secretworld.auto.domain.Place
 import kotlin.math.PI
@@ -431,16 +433,21 @@ fun AssistantCore(status: VoiceStatus, speaking: Boolean, modifier: Modifier = M
             status == VoiceStatus.OFF -> 0f
             else -> 0.2f
         },
-        animationSpec = tween(400),
+        animationSpec = if (Motion.reduced) snap() else tween(400),
         label = "energía",
     )
-    val time = rememberInfiniteTransition(label = "núcleo")
-    val phase by time.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(CYCLE_MS, easing = LinearEasing), RepeatMode.Restart),
-        label = "fase",
-    )
+    // Conduciendo, quieto: el color ya dice si escucha o habla.
+    val phase = if (Motion.reduced) {
+        0f
+    } else {
+        val time = rememberInfiniteTransition(label = "núcleo")
+        time.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(CYCLE_MS, easing = LinearEasing), RepeatMode.Restart),
+            label = "fase",
+        ).value
+    }
     Canvas(modifier) {
         val center = Offset(size.width / 2, size.height / 2)
         val base = size.minDimension / 2
@@ -509,7 +516,7 @@ fun AssistantCore(status: VoiceStatus, speaking: Boolean, modifier: Modifier = M
 @Composable
 private fun Subtitles(voice: VoiceUi, compact: Boolean) {
     val d = CarTheme.dimens
-    Column(Modifier.fillMaxWidth().animateContentSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().animateContentSize(Motion.settle(Motion.reduced)), horizontalAlignment = Alignment.CenterHorizontally) {
         if (voice.heard != null) {
             Text(
                 text = "“${voice.heard}”",
@@ -794,9 +801,12 @@ fun androidx.compose.foundation.layout.BoxScope.ItineraryOverlay(
     voice: VoiceUi,
     speaking: Boolean,
     onClose: () -> Unit,
+    /** Al conducir: pocas paradas a la vista y sin lo dicho transcrito. */
+    limits: DrivingLimits = DrivingLimits.NONE,
 ) {
     val d = CarTheme.dimens
     val glass = panelGlass(0.82f)
+    val stops = tour.stops.take(limits.maxItems)
     Column(
         Modifier
             .then(panelPlacement())
@@ -829,16 +839,17 @@ fun androidx.compose.foundation.layout.BoxScope.ItineraryOverlay(
         // Al reordenar, de vuelta arriba: si no, la parada que pasó a ser la
         // primera quedaba por encima de lo visible y parecía que no había cambiado.
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
-        androidx.compose.runtime.LaunchedEffect(tour.stops.map { it.place.id }) { list.animateScrollToItem(0) }
+        val still = Motion.reduced
+        androidx.compose.runtime.LaunchedEffect(stops.map { it.place.id }) { if (still) list.scrollToItem(0) else list.animateScrollToItem(0) }
         // Las paradas entran una tras otra al abrirse; al reordenar, cada una se
         // desliza a su puesto en vez de saltar.
-        val entrance = rememberListEntrance(tour.stops.isNotEmpty())
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list) {
-            items(tour.stops.size, key = { tour.stops[it].place.id }) { index ->
-                val stop = tour.stops[index]
-                Column(Modifier.animateItem().entering(entrance, index)) {
-                    OverlayStopRow(stop, first = index == 0, last = index == tour.stops.lastIndex && !stop.lunchAfter)
-                    if (stop.lunchAfter) TimelineLunch(last = index == tour.stops.lastIndex)
+        val entrance = rememberListEntrance(stops.isNotEmpty())
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, userScrollEnabled = !limits.limitContent) {
+            items(stops.size, key = { stops[it].place.id }) { index ->
+                val stop = stops[index]
+                Column(reorderable(still).entering(entrance, index)) {
+                    OverlayStopRow(stop, first = index == 0, last = index == stops.lastIndex && !stop.lunchAfter)
+                    if (stop.lunchAfter) TimelineLunch(last = index == stops.lastIndex)
                 }
             }
         }
@@ -849,7 +860,7 @@ fun androidx.compose.foundation.layout.BoxScope.ItineraryOverlay(
 
     // Lo dicho y lo contestado, como un aviso sobre el mapa que se va solo. Sin
     // instrucciones: como ayuda no funcionaban.
-    val toast = voice.answer ?: voice.heard?.let { "“$it”" }
+    val toast = voice.answer ?: voice.heard?.takeUnless { limits.noVoiceTranscription }?.let { "“$it”" }
     androidx.compose.animation.AnimatedVisibility(
         visible = toast != null,
         enter = androidx.compose.animation.fadeIn(Motion.settle(Motion.reduced)) +

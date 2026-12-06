@@ -1,6 +1,6 @@
 # La app al conducir: normas de Pleos y cómo se cumplen
 
-Versión 0.1, 2026‑12‑03. Resume las guías de Pleos que deciden si la app pasa la
+Versión 0.2, 2026‑12‑06. Resume las guías de Pleos que deciden si la app pasa la
 revisión, y cómo las aplica la app.
 
 Fuentes: [Driving Restriction Policy by Region](https://document.pleos.ai/en/docs/pleos-only/vehicle-app-planning-guide/driving-restiction-policy),
@@ -54,11 +54,18 @@ Detenida, no se restringe nada. Si se conduce y el coche no dice qué restringir
 
 | Restricción | En la app |
 |---|---|
-| `LIMIT_CONTENT` | La lista enseña los 3 sitios más cercanos y no se abre la ficha (texto largo) |
+| `LIMIT_CONTENT` | Las listas —sitios, paradas del itinerario, itinerarios guardados— enseñan 3 y no se desplazan. No se abre la ficha (texto largo): tocar un sitio lo elige, con sus botones de escuchar y llevar, también en el hueco pequeño |
 | `NO_FILTERING` | Sin pestañas de búsqueda; se busca por voz |
-| `NO_SETUP` | Sin los botones de ajustes ni de itinerarios, y sin «añadir al itinerario» |
-| `NO_VOICE_TRANSCRIPTION` | No se enseña lo que dijo el conductor; sí la respuesta |
-| Siempre al conducir | Se cierran los paneles abiertos y no se hace el vuelo animado del itinerario |
+| `NO_SETUP` | Sin los botones de ajustes ni de itinerarios, sin «añadir al itinerario», sin los «+» del mapa para añadir paradas, sin avisos de permisos. En «Mis itinerarios», solo empezar: ni crear, ni editar, ni borrar con el dedo |
+| `NO_VOICE_TRANSCRIPTION` | No se enseña lo que dijo el conductor, tampoco sobre el mapa del itinerario; sí la respuesta |
+| Siempre al conducir | Se cierra lo que no se puede tener abierto, se abra como se abra (toque, voz o desde fuera). **Sin animaciones**: la cámara del mapa salta en vez de volar, las listas no entran escalonadas ni se deslizan, el núcleo de la voz se queda quieto y cambia solo de color |
+
+Por voz se puede todo, también crear, editar y borrar itinerarios: es lo que
+las guías de Pleos recomiendan en marcha.
+
+Las animaciones se quitan en un solo sitio: el tema (`SecretWorldTheme(still =
+…)`) activa `Motion.reduced` al conducir, el mismo interruptor que cuando el
+sistema tiene las animaciones quitadas. Lo que anima tiene que pasar por él.
 
 Escuchar un sitio, llevar a él y hablar con la app funcionan siempre.
 
@@ -77,6 +84,4 @@ Testing) solo aparecen en las builds de pruebas.
 - **Probarlo con el coche**: el emulador no deja simular la marcha (ver
   [PLEOS-EMULATOR-V210.md](PLEOS-EMULATOR-V210.md)). Con la marcha real se
   comprobará qué restricciones manda el sistema en cada región.
-- **El hueco pequeño y la tarjeta de itinerario** al conducir: revisar que no
-  queden textos largos.
 - **Revisar los tamaños** contra la guía de diseño de Pleos (botones y espacios).

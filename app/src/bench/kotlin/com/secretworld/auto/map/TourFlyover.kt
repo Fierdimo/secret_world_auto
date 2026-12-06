@@ -132,6 +132,9 @@ fun TourFlyover(
     val accent = MaterialTheme.colorScheme.primary
     val context = LocalContext.current
     val density = LocalDensity.current
+    // Conduciendo o con las animaciones quitadas, la cámara salta en vez de volar.
+    val still by rememberUpdatedState(Motion.reduced)
+    fun lasting(ms: Long) = if (still) 0L else ms
     val overview = if (state.stops.isEmpty()) state.start to EMPTY_ZOOM else overviewOf(state.stops.map { it.position })
 
     // El mapa, una vez, con el ciclo de vida de la pantalla.
@@ -299,7 +302,7 @@ fun TourFlyover(
                 .tilt(pitch).bearing(FINAL_BEARING).padding(pad).build()
         }
         finale = camera
-        if (!state.intro && camera != null) ready.fly(camera, REFRAME_MS)
+        if (!state.intro && camera != null) ready.fly(camera, lasting(REFRAME_MS))
     }
 
     LaunchedEffect(map, state.intro, state.stops, state.path) {
@@ -357,7 +360,7 @@ fun TourFlyover(
         val target = state.focus
         if (target == null) {
             focus = null
-            finale?.let { ready.fly(it, UNFOCUS_MS) }
+            finale?.let { ready.fly(it, lasting(UNFOCUS_MS)) }
             return@LaunchedEffect
         }
         focus = state.stops.indexOfFirst { it.id == target.id }.takeIf { it >= 0 }
@@ -369,7 +372,7 @@ fun TourFlyover(
                 .bearing(ready.cameraPosition.bearing + FOCUS_TURN)
                 .padding(viewPadding)
                 .build(),
-            FOCUS_MS,
+            lasting(FOCUS_MS),
         )
     }
 
@@ -571,7 +574,10 @@ private suspend fun MapLibreMap.fly(camera: CameraPosition, durationMs: Long, gl
         override fun onCancel() { if (done.isActive) done.resume(Unit) }
         override fun onFinish() { if (done.isActive) done.resume(Unit) }
     }
-    if (glide) {
+    if (durationMs <= 0) {
+        moveCamera(CameraUpdateFactory.newCameraPosition(camera))
+        done.resume(Unit)
+    } else if (glide) {
         easeCamera(CameraUpdateFactory.newCameraPosition(camera), durationMs.toInt(), true, callback)
     } else {
         animateCamera(CameraUpdateFactory.newCameraPosition(camera), durationMs.toInt(), callback)

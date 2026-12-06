@@ -54,6 +54,7 @@ import com.secretworld.auto.core.designsystem.entering
 import com.secretworld.auto.core.designsystem.panelInsetsPadding
 import com.secretworld.auto.core.designsystem.pressable
 import com.secretworld.auto.core.designsystem.rememberListEntrance
+import com.secretworld.auto.domain.DrivingLimits
 import com.secretworld.auto.domain.Place
 import kotlin.math.cos
 import kotlin.math.max
@@ -93,10 +94,17 @@ fun BoxScope.ItineraryLibraryOverlay(
     onSuggest: () -> Unit,
     onBuild: () -> Unit,
     onClose: () -> Unit,
+    /**
+     * Al conducir: los primeros, y de cada uno solo empezarlo. Crear, editar y
+     * borrar con el dedo esperan a estar parado (`NO_SETUP`); de viva voz se
+     * puede, que es lo que piden las guías de Pleos en marcha.
+     */
+    limits: DrivingLimits = DrivingLimits.NONE,
 ) {
     val d = CarTheme.dimens
     val accent = MaterialTheme.colorScheme.primary
     val glass = panelGlass(0.84f)
+    val shown = items.take(limits.maxItems)
     val shape = RoundedCornerShape(d.cardCorner)
     Column(
         Modifier
@@ -128,27 +136,44 @@ fun BoxScope.ItineraryLibraryOverlay(
             )
         }
         Spacer(Modifier.height(d.spaceS))
-        // Empezar uno nuevo, siempre a mano.
-        Row(horizontalArrangement = Arrangement.spacedBy(d.spaceS)) {
-            CarButton(label = "+ " + stringResource(R.string.library_suggested), onClick = onSuggest, dense = true, modifier = Modifier.weight(1f))
-            CarSecondaryButton(label = "+ " + stringResource(R.string.library_manual), onClick = onBuild, dense = true, modifier = Modifier.weight(1f))
+        // Empezar uno nuevo, siempre a mano; conduciendo, no.
+        if (!limits.noSetup) {
+            Row(horizontalArrangement = Arrangement.spacedBy(d.spaceS)) {
+                CarButton(label = "+ " + stringResource(R.string.library_suggested), onClick = onSuggest, dense = true, modifier = Modifier.weight(1f))
+                CarSecondaryButton(label = "+ " + stringResource(R.string.library_manual), onClick = onBuild, dense = true, modifier = Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(d.spaceS))
         }
-        Spacer(Modifier.height(d.spaceS))
         val list = rememberLazyListState()
-        LaunchedEffect(selected) { if (selected in items.indices) list.animateScrollToItem(selected) }
+        val still = Motion.reduced
+        LaunchedEffect(selected) {
+            if (selected in shown.indices) if (still) list.scrollToItem(selected) else list.animateScrollToItem(selected)
+        }
         // Como los niveles de un juego: entran uno tras otro al abrir la ventana.
-        val entrance = rememberListEntrance(items.isNotEmpty())
-        LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list, verticalArrangement = Arrangement.spacedBy(d.spaceXs)) {
-            itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+        if (shown.isEmpty()) {
+            Text(
+                text = stringResource(R.string.library_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        val entrance = rememberListEntrance(shown.isNotEmpty())
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f),
+            state = list,
+            verticalArrangement = Arrangement.spacedBy(d.spaceXs),
+            userScrollEnabled = !limits.limitContent,
+        ) {
+            itemsIndexed(shown, key = { _, item -> item.id }) { index, item ->
                 LibraryRow(
-                    modifier = Modifier.animateItem().entering(entrance, index),
+                    modifier = reorderable(still).entering(entrance, index),
                     number = index + 1,
                     item = item,
                     selected = index == selected,
-                    onClick = { if (index == selected) onOpen(index) else onSelect(index) },
-                    onOpen = { onOpen(index) },
+                    onClick = { if (index != selected) onSelect(index) else if (!limits.noSetup) onOpen(index) },
+                    onOpen = { onOpen(index) }.takeUnless { limits.noSetup },
                     onStart = { onStart(index) },
-                    onDelete = { onDelete(index) },
+                    onDelete = { onDelete(index) }.takeUnless { limits.noSetup },
                 )
             }
         }
@@ -168,9 +193,11 @@ private fun LibraryRow(
     item: SavedItineraryUi,
     selected: Boolean,
     onClick: () -> Unit,
-    onOpen: () -> Unit,
+    /** `null`: conduciendo, sin editar. */
+    onOpen: (() -> Unit)?,
     onStart: () -> Unit,
-    onDelete: () -> Unit,
+    /** `null`: conduciendo, sin borrar. */
+    onDelete: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val d = CarTheme.dimens
@@ -237,8 +264,8 @@ private fun LibraryRow(
             Spacer(Modifier.height(d.spaceXs))
             Row(horizontalArrangement = Arrangement.spacedBy(d.spaceS), verticalAlignment = Alignment.CenterVertically) {
                 CarButton(label = stringResource(R.string.library_start), onClick = onStart, dense = true, modifier = Modifier.weight(1f))
-                CarSecondaryButton(label = stringResource(R.string.library_edit), onClick = onOpen, dense = true, modifier = Modifier.weight(1f))
-                RoundAction(Glyph.DELETE, onDelete, filled = false, diameter = DELETE)
+                onOpen?.let { CarSecondaryButton(label = stringResource(R.string.library_edit), onClick = it, dense = true, modifier = Modifier.weight(1f)) }
+                onDelete?.let { RoundAction(Glyph.DELETE, it, filled = false, diameter = DELETE) }
             }
         }
     }
