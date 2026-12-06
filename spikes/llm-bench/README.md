@@ -242,9 +242,43 @@ En la app, Gemma 4:
   mata por memoria o se cae el código nativo, la app y la narración siguen;
 - se espera un máximo de 7 s; si tarda más, vale lo que entendió la gramática.
 
+## Resultado (2026‑12‑06, tercera medida): con el foco y la lista que faltaban
+
+**Las medidas anteriores salieron sin contexto.** `Case.memory()` creaba la
+memoria con `apply { focus?.let { focusOn(it) }; listed(listed) }`. Dentro de
+`apply`, `focus` y `listed` son los de la memoria, vacíos, no los del caso. Ni la
+gramática ni el modelo sabían qué sonaba ni qué se acababa de enumerar.
+«el tercero», «il secondo» y «this stop» fallaban por eso.
+
+Arreglado eso, y con tres cambios en la gramática y en la mezcla:
+- tras un cambio de idea, si la última parte de la frase no lleva otro, la lee
+  la gramática y no se pregunta al modelo (`Ambiguity.settled`): «olvida los
+  museos, llévame al Coliseo»;
+- «dentro» e «inside» piden la historia del sitio nombrado;
+- lo que sigue al destino («instead», «invece», «por favor») no es parte del
+  nombre que se busca.
+
+| | Gramática | Gemma 4 E2B solo | **Gramática + Gemma 4** |
+|---|---|---|---|
+| Frases normales | 21/24 | 23/24 | **24/24** |
+| Trampas | 10/14 | 11/14 | **14/14** |
+| Total | 31/38 | 34/38 | **38/38** |
+| Tiempo por orden | mediana 13 ms | mediana 4 s | **mediana 25 ms** |
+| Las que van al modelo | — | todas | 6 de 38: de 1,9 a 7,2 s |
+| Memoria máxima | — | 1,58 GB | 1,48 GB |
+
+- La columna «Gramática» es la gramática sola, sin la lectura de la última
+  parte: esa vive en la mezcla (`LayeredIntentResolver`).
+- La etiqueta «por el modelo» cuenta ahora las veces que se le pregunta de
+  verdad. Antes se deducía y marcaba frases que contestaba la gramática.
+- Gemma 4 solo falla en «va bene basta così grazie» (sí, en vez de callar), «no
+  me cuentes más de la fuente, llévame al castillo» (contar), «qué es eso de la
+  plaza» (qué hay cerca) y «non fermarti, continua» (callar). La gramática acierta
+  las cuatro, y en la mezcla no llegan al modelo.
+
 ## Límites
 
 - Ni un teléfono ni el emulador son el coche. Sirven para comparar los modelos
   entre sí, no para prometer tiempos en Pleos.
-- Las frases no pasan antes por la gramática. En la app el modelo solo ve lo que
-  la gramática no entiende, así que aquí se le exige más que en el uso real.
+- Con `--es model gemma4` las frases no pasan antes por la gramática, así que
+  al modelo se le exige más que en la app. `hybrid` es lo que hace la app.

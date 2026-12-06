@@ -9,7 +9,6 @@ import android.util.Log
 import android.view.WindowManager
 import android.widget.ScrollView
 import android.widget.TextView
-import com.secretworld.auto.domain.Ambiguity
 import com.secretworld.auto.domain.GrammarIntentResolver
 import com.secretworld.auto.domain.IntentPrompt
 import com.secretworld.auto.domain.IntentResolver
@@ -117,6 +116,7 @@ class BenchActivity : Activity() {
 
         val rows = mutableListOf<String>()
         var peak = pssMb()
+        val counted = model?.let { CountingModel(it as LanguageModel) }
         val results = BenchCases.ALL.map { case ->
             val resolver: IntentResolver = if (model == null) {
                 GrammarIntentResolver(case.language)
@@ -125,7 +125,7 @@ class BenchActivity : Activity() {
                 // si acierta, y el tiempo se anota aparte.
                 LayeredIntentResolver(
                     GrammarIntentResolver(case.language),
-                    LlmIntentResolver(model as LanguageModel, position = { BenchCases.HERE }, language = case.language, speaks = false) {
+                    LlmIntentResolver(counted!!, position = { BenchCases.HERE }, language = case.language, speaks = false) {
                         Log.e(TAG, "el modelo falló", it)
                     },
                     timeoutMs = 120_000,
@@ -138,6 +138,7 @@ class BenchActivity : Activity() {
                     onFailure = { Log.e(TAG, "el modelo falló", it) },
                 )
             }
+            val callsBefore = counted?.calls ?: 0
             val t = System.nanoTime()
             val resolution = resolver.resolve(case.heard, BenchCases.PLACES, case.memory())
             val elapsed = ms(t)
@@ -146,11 +147,8 @@ class BenchActivity : Activity() {
             val ok = case.expect.matches(resolution.command)
             val got = BenchCases.describe(resolution.command)
             line("${if (ok) "OK  " else "MAL "}${if (tricky) "T" else " "} ${case.language.code} ${elapsed.toString().padStart(6)} ms  «${case.heard}»")
-            // En la mezcla, si la frase pasó por el modelo o se quedó en la gramática.
-            val route = if (which != "hybrid") "" else {
-                val grammarGot = GrammarIntentResolver(case.language).resolve(case.heard, BenchCases.PLACES, case.memory()).command
-                if (grammarGot is com.secretworld.auto.domain.VoiceCommand.NotUnderstood || Ambiguity.of(case.heard)) " · por el modelo" else " · gramática"
-            }
+            // En la mezcla, si se le preguntó al modelo o bastó la gramática.
+            val route = if (which != "hybrid") "" else if ((counted?.calls ?: 0) > callsBefore) " · por el modelo" else " · gramática"
             line("        esperado ${case.expect.label} · obtenido $got$route")
             line("        dice: ${resolution.reply ?: "-"}")
             rows += listOf(which, case.language.code, ok, elapsed, case.heard, case.expect.label, got, resolution.reply.orEmpty())
@@ -216,5 +214,17 @@ class BenchActivity : Activity() {
 
     private companion object {
         const val TAG = "SWLlmBench"
+    }
+}
+
+/** Cuenta las veces que se le pregunta al modelo: en la mezcla, qué frases pasaron por él. */
+private class CountingModel(private val inner: LanguageModel) : LanguageModel by inner {
+    @Volatile
+    var calls = 0
+        private set
+
+    override suspend fun complete(prefix: String, request: String, singleLine: Boolean, stopAt: Char?): String {
+        calls++
+        return inner.complete(prefix, request, singleLine, stopAt)
     }
 }

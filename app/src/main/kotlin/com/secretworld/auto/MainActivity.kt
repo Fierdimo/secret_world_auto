@@ -1043,8 +1043,16 @@ class MainActivity : ComponentActivity() {
 
                 // Lo que se oye se atiende una sola vez: el estado se reconoce en
                 // cuanto se actúa, para que una recomposición no repita la orden.
+                // Cada frase oída es un turno, y solo otra frase lo interrumpe:
+                // si el turno dependiera del estado del micrófono, que pasa a
+                // "en reposo" cuando nadie contesta a una pregunta, la orden que
+                // esperaba al modelo —segundos— se perdía sin respuesta.
+                var turn by remember { mutableStateOf<HeardTurn?>(null) }
                 LaunchedEffect(voiceState) {
-                    val said = voiceState as? VoiceInput.State.Heard ?: return@LaunchedEffect
+                    (voiceState as? VoiceInput.State.Heard)?.let { turn = HeardTurn(it) }
+                }
+                LaunchedEffect(turn) {
+                    val said = turn?.said ?: return@LaunchedEffect
 
                     // Con el micrófono siempre abierto, lo que se oye no es
                     // necesariamente para nosotros. La palabra de activación es lo
@@ -1188,9 +1196,10 @@ class MainActivity : ComponentActivity() {
                     // Pedir ir a un sitio concreto es más preciso que buscar un tipo:
                     // «llevábame» no se entendía y la otra lectura, «llévame», sí.
                     // Con una negación o un cambio de idea, lo que lea la gramática
-                    // puede ser lo contrario de lo pedido: decide el modelo, y si
-                    // no contesta a tiempo, la gramática (LayeredIntentResolver).
-                    val grammarReading = if (llm != null && Ambiguity.of(order)) null else {
+                    // en la frase entera puede ser lo contrario de lo pedido:
+                    // decide LayeredIntentResolver —la última parte si es clara;
+                    // si no, el modelo; si no contesta a tiempo, la gramática—.
+                    val grammarReading = if (Ambiguity.of(order)) null else {
                         understood.firstOrNull { picksListed(it.command) }
                             ?: understood.firstOrNull { it.command is VoiceCommand.NavigateToNamed || it.command is VoiceCommand.TakeMeThere }
                             ?: understood.firstOrNull { (it.command as? VoiceCommand.FindPlaces)?.let { find -> VoiceGrammar.searchCategoryOf(find.query) != null } ?: false }
@@ -3755,3 +3764,9 @@ class MainActivity : ComponentActivity() {
         val LOCATION = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
     }
 }
+
+/**
+ * Una frase oída y por atender. No es `data class` a propósito: la misma orden
+ * dicha dos veces son dos turnos, y cada uno se atiende.
+ */
+private class HeardTurn(val said: VoiceInput.State.Heard)

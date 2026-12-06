@@ -89,10 +89,12 @@ class ConversationMemory(
      */
     fun transcript(): String = buildString {
         if (_turns.isEmpty()) return ""
-        appendLine("Recent exchange, oldest first:")
+        // Una línea por turno y con otra forma que la de los ejemplos: con
+        // "Driver:" / "Assistant:", Gemma 4 seguía el diálogo —«Assistant:
+        // "Routing you to the Pantheon.»— en vez de contestar con la herramienta.
+        appendLine("Earlier in this conversation, oldest first (context only):")
         _turns.forEach { turn ->
-            appendLine("Driver: \"${turn.heard.take(80)}\"")
-            appendLine("Assistant: \"${turn.reply.take(80)}\"")
+            appendLine("- the driver said \"${turn.heard.take(80)}\" and you said \"${turn.reply.take(80)}\"")
         }
     }
 

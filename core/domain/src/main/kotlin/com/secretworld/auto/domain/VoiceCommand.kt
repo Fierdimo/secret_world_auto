@@ -370,6 +370,15 @@ object VoiceGrammar {
             .maxOfOrNull { it.size } ?: 1
         var rest = words.drop(verbAt + verbLength)
         while (rest.isNotEmpty() && rest.first() in DESTINATION_LEAD) rest = rest.drop(1)
+        // «take me to the pantheon instead» buscaba «pantheon instead».
+        var trimmed = true
+        while (trimmed) {
+            trimmed = false
+            DESTINATION_TAIL.firstOrNull { tail -> rest.size > tail.size && rest.takeLast(tail.size) == tail }?.let { tail ->
+                rest = rest.dropLast(tail.size)
+                trimmed = true
+            }
+        }
         if (rest.isEmpty() || rest.first() in INDEFINITE || rest.any { it in NEAREST }) return null
         if (rest.size == 1 && rest.first() in DEICTIC_WORDS) return null
         val (named, area) = splitArea(listOf("x") + rest).let { (w, a) -> w.drop(1) to a }
@@ -383,6 +392,13 @@ object VoiceGrammar {
     private val DESTINATION_LEAD = setOf("a", "al", "hasta", "hacia", "para", "pa", "el", "la", "los", "las", "lo", "il", "alla", "allo", "ai", "agli", "verso", "fino", "per", "di", "to", "the", "at", "ad", "en",
         // Contracciones italianas: «all'India» se normaliza como "all india".
         "all", "dell", "nell", "sull", "l", "d")
+
+    /** Lo que se dice después del destino y no es parte de su nombre. */
+    private val DESTINATION_TAIL = listOf(
+        "instead", "please", "now", "then", "right now", "rather",
+        "en su lugar", "en vez", "mejor", "por favor", "ahora", "entonces", "ya",
+        "invece", "piuttosto", "per favore", "ora", "adesso", "allora",
+    ).map { it.split(' ') }
 
     private val INDEFINITE = setOf("un", "una", "unos", "unas", "uno", "algun", "alguna", "qualche", "some", "any", "an")
 
@@ -785,6 +801,9 @@ object VoiceGrammar {
         "want to know", "talk about", "know more about",
         "quiero saber", "me cuentas", "saber mas de", "saber sobre",
         "voglio sapere", "mi racconti", "sapere di piu",
+        // Lo que hay dentro de un sitio nombrado es su historia: «cosa c'è dentro
+        // il castello» preguntaba si llevar o contar.
+        "inside", "dentro",
     )
 
     /**

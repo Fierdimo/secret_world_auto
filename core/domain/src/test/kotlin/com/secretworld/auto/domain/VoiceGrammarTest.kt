@@ -44,6 +44,34 @@ class VoiceGrammarTest {
     }
 
     @Test
+    fun `la parada de la que se habla se cuenta`() {
+        val pantheon = place("5", "Pantheon")
+        val castel = place("4", "Castel Sant'Angelo")
+        val rome = listOf(pantheon, place("6", "Trevi Fountain"), castel, place("7", "Piazza Navona"))
+        assertEquals(VoiceCommand.TellMeAbout(castel), VoiceGrammar.parse("tell me about this stop", rome, focus = castel))
+        assertEquals(VoiceCommand.TellMeAbout(castel), VoiceGrammar.parse("tell me about this stop", rome, focus = castel, language = VoiceLanguage.ENGLISH))
+        assertEquals(VoiceCommand.TellMeAbout(castel), VoiceGrammar.parse("háblame de esta parada", rome, focus = castel))
+        assertEquals(VoiceCommand.TellMeAbout(castel), VoiceGrammar.parse("raccontami di questa tappa", rome, focus = castel, language = VoiceLanguage.ITALIAN))
+    }
+
+    @Test
+    fun `que hay dentro de un sitio nombrado es contarlo`() {
+        val pantheon = place("5", "Pantheon")
+        val castel = place("4", "Castel Sant'Angelo")
+        val rome = listOf(pantheon, castel)
+        assertEquals(VoiceCommand.TellMeAbout(castel), VoiceGrammar.parse("cosa c'è dentro il castello", rome, language = VoiceLanguage.ITALIAN))
+        assertEquals(VoiceCommand.TellMeAbout(castel), VoiceGrammar.parse("qué hay dentro del castillo", rome))
+        assertEquals(VoiceCommand.TellMeAbout(castel), VoiceGrammar.parse("what's inside the castle", rome, language = VoiceLanguage.ENGLISH))
+    }
+
+    @Test
+    fun `lo que se dice despues del destino no es su nombre`() {
+        assertEquals(VoiceCommand.NavigateToNamed("pantheon"), VoiceGrammar.parse("no, take me to the pantheon instead", places, language = VoiceLanguage.ENGLISH))
+        assertEquals(VoiceCommand.NavigateToNamed("panteon"), VoiceGrammar.parse("llévame al panteón por favor", places))
+        assertEquals(VoiceCommand.NavigateToNamed("pantheon"), VoiceGrammar.parse("portami al pantheon invece", places, language = VoiceLanguage.ITALIAN))
+    }
+
+    @Test
     fun `el castillo es el castel de los nombres italianos`() {
         val castel = place("4", "Castel Sant'Angelo")
         val pantheon = place("5", "Pantheon")

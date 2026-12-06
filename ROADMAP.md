@@ -12,6 +12,8 @@ Versión 0.5, actualizada el 2026‑12‑03.
 > - **Voz**: la de Pleos en inglés y español; la propia en italiano.
 > - **Escucha**: la propia. La de Pleos funciona, pero aún no se puede publicar.
 > - **IA**: ninguna. Pleos retiró su LLM y el propio pesa demasiado.
+>   *(2026‑12‑06: Gemma 4 E2B, a descargar, para lo que la gramática no
+>   entiende. Ver fase 3.)*
 > - **Fuera Connect Waterfall**: ya no hace falta un PC.
 
 Supuesto para las estimaciones: **1 desarrollador Android a tiempo completo**,
@@ -115,6 +117,13 @@ sin red en una zona ya visitada.
 
 ## Fase 3 — Asistente · 3–5 semanas · *según 42dot*
 
+- [x] **Gemma 4 en el dispositivo, detrás de la gramática** *(2026‑12‑06)*: se
+      baja desde los ajustes (2,6 GB) y atiende lo que la gramática no entiende
+      o puede entender al revés —negaciones y cambios de idea—, con un máximo de
+      7 s. Corre en su propio proceso. En el banco, 38 de 38 frases, 6 de ellas
+      por el modelo; mediana 25 ms. Ver [spikes/llm-bench](spikes/llm-bench/README.md).
+      *Falta saber cuánta RAM y almacenamiento tiene el coche: en el emulador
+      ocupa 1,5 GB y compite con Pleos.*
 - [ ] Si Gleo Interface está disponible: `assets/schema.json` con tres funciones
       (planificar un itinerario, contar un lugar, llevar a él) y su revisión.
 - [ ] Si no: un modelo en la nube, solo para lo que la gramática no entiende,

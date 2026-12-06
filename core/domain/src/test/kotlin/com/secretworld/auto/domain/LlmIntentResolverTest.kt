@@ -80,7 +80,10 @@ class LlmIntentResolverTest {
         val request = model.requests.single()
         assertTrue(request.indexOf("1. Circus Maximus") < request.indexOf("2. The Roman Forum"))
         assertTrue(request.contains("3. Basilica of St. Cecilia"))
-        assertTrue(request.contains("Assistant: \"Around you: Circus Maximus, the Forum.\""))
+        assertTrue(request.contains("you said \"Around you: Circus Maximus, the Forum.\""))
+        // Sin forma de diálogo que el modelo quiera seguir, y antes de los lugares.
+        assertTrue("Assistant:" !in request)
+        assertTrue(request.indexOf("you said") < request.indexOf("Places:"))
     }
 
     @Test
@@ -195,21 +198,46 @@ class LlmIntentResolverTest {
         val model = Canned("what_is_nearby")
         val layered = LayeredIntentResolver(GrammarIntentResolver(VoiceLanguage.ENGLISH), LlmIntentResolver(model))
         // La gramática oye «coffee» y busca café; el modelo, que pregunta qué hay.
-        assertEquals(VoiceCommand.WhatIsNearby, layered.resolve("forget the coffee, what's around here", places, memory()).command)
+        assertEquals(VoiceCommand.WhatIsNearby, layered.resolve("not coffee but what's around here", places, memory()).command)
         assertEquals(1, model.requests.size)
+    }
+
+    @Test
+    fun `tras un cambio de idea manda la ultima parte y la lee la gramatica`() = runTest {
+        val model = Canned("tell_me_about 1")
+        val layered = LayeredIntentResolver(GrammarIntentResolver(VoiceLanguage.SPANISH), LlmIntentResolver(model))
+        val castel = place("4", "Castel Sant'Angelo")
+        assertEquals(
+            VoiceCommand.TakeMeThere(castel),
+            layered.resolve("no me cuentes más de la fuente, llévame al castillo", places + castel, memory(focus = forum)).command,
+        )
+        assertEquals(VoiceCommand.WhatIsNearby, layered.resolve("forget the coffee, what's around here", places, memory()).command)
+        assertEquals(0, model.requests.size)
+        // Sin modelo, igual: la frase entera buscaba café.
+        val alone = LayeredIntentResolver(GrammarIntentResolver(VoiceLanguage.ENGLISH), null)
+        assertEquals(VoiceCommand.WhatIsNearby, alone.resolve("forget the coffee, what's around here", places, memory()).command)
+    }
+
+    @Test
+    fun `la ultima parte solo manda si no tiene vuelta`() {
+        assertEquals("take me to the colosseum", Ambiguity.settled("forget the museums, take me to the colosseum"))
+        assertNull(Ambiguity.settled("take me to the forum, not the circus"))
+        assertNull(Ambiguity.settled("no, take me to the forum instead"))
+        assertNull(Ambiguity.settled("no thanks"))
+        assertNull(Ambiguity.settled("forget the museums and take me to the colosseum"))
     }
 
     @Test
     fun `si el modelo no lo ve claro, vale lo que entendio la gramatica`() = runTest {
         val layered = LayeredIntentResolver(GrammarIntentResolver(VoiceLanguage.ENGLISH), LlmIntentResolver(Canned("none |")))
-        assertEquals(VoiceCommand.Stop, layered.resolve("no, stop now please", places, memory()).command)
+        assertEquals(VoiceCommand.Stop, layered.resolve("stop now, don't say more", places, memory()).command)
     }
 
     @Test
     fun `si el modelo tarda, vale lo que entendio la gramatica`() = runTest {
         val slow = Canned("tell_me_more", delayMs = 10_000)
         val layered = LayeredIntentResolver(GrammarIntentResolver(VoiceLanguage.ENGLISH), LlmIntentResolver(slow), timeoutMs = 1_000)
-        assertEquals(VoiceCommand.Stop, layered.resolve("no, stop now please", places, memory()).command)
+        assertEquals(VoiceCommand.Stop, layered.resolve("stop now, don't say more", places, memory()).command)
     }
 
     @Test

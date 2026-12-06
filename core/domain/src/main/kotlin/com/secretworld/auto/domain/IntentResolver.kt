@@ -64,7 +64,18 @@ class LayeredIntentResolver(
     override suspend fun resolve(heard: String, candidates: List<Place>, memory: ConversationMemory): Resolution {
         val first = grammar.resolve(heard, candidates, memory)
         val understood = first.command !is VoiceCommand.NotUnderstood
-        if (fallback == null || (understood && !Ambiguity.of(heard))) return first
+        val ambiguous = Ambiguity.of(heard)
+        if (understood && !ambiguous) return first
+        // «Olvida los museos, llévame al Coliseo»: lo que manda es lo último, y
+        // eso no tiene vuelta. Lo lee la gramática en milisegundos; el modelo
+        // tardaba segundos y a veces se quedaba con lo primero.
+        if (ambiguous) {
+            Ambiguity.settled(heard)
+                ?.let { grammar.resolve(it, candidates, memory) }
+                ?.takeIf { it.command !is VoiceCommand.NotUnderstood }
+                ?.let { return it }
+        }
+        if (fallback == null) return first
         val second = withTimeoutOrNull(timeoutMs) { fallback.resolve(heard, candidates, memory) }
         // El modelo solo corrige si entendió algo: un "no sé" suyo no borra lo
         // que la gramática sí entendió.
@@ -98,6 +109,26 @@ object Ambiguity {
         VoiceGrammar.KEEP_GOING.forEach { text = text.replace(it, " ") }
         return MARKERS.containsMatchIn(text)
     }
+
+    /**
+     * La última parte de la frase, si es ella la que manda y no tiene vuelta:
+     * «forget the museums, take me to the colosseum» → «take me to the
+     * colosseum». `null` si la frase es de una pieza, o si la negación o el
+     * cambio de idea están en la última parte —«take me to the castle, not
+     * the fountain»—: eso lo decide el modelo.
+     */
+    fun settled(heard: String): String? {
+        val parts = heard.split(CLAUSES).map { it.trim() }.filter { it.isNotEmpty() }
+        if (parts.size < 2) return null
+        val last = parts.last()
+        if (last.split(WORDS).count { it.isNotBlank() } < MIN_CLAUSE_WORDS) return null
+        if (MARKERS.containsMatchIn(last.lowercase().replace('’', '\''))) return null
+        return last
+    }
+
+    private const val MIN_CLAUSE_WORDS = 2
+    /** Lo que separa partes de una frase en lo que escribe el reconocedor. */
+    private val CLAUSES = Regex("[,;:.!?¿¡]+")
 
     private const val MIN_WORDS = 3
     private val WORDS = Regex("[^\\p{L}']+")
@@ -289,6 +320,9 @@ object IntentPrompt {
         // siempre lo adivina, y contestar en el idioma equivocado es lo que
         // más rompe la ilusión de que hay alguien escuchando.
         appendLine("Driver language: ${when (language) { VoiceLanguage.SPANISH -> "Spanish"; VoiceLanguage.ITALIAN -> "Italian"; else -> "English" }}. Answer in that language.")
+        // La conversación va antes que los lugares: lo último, como en los
+        // ejemplos, son los lugares y la frase del conductor.
+        append(memory.transcript())
         // Nombres cortos y con distancia: es lo que el modelo necesita para
         // redactar, y nada más. Cada token de más se lee en cada orden.
         append("Places: ")
@@ -300,7 +334,6 @@ object IntentPrompt {
         if (candidates.isEmpty()) append("(none)")
         appendLine()
         appendLine("Playing now: ${memory.focus?.let { Phrasebook.shortName(it) } ?: "nothing"}")
-        append(memory.transcript())
         appendLine("Driver: \"${heard.trim()}\"")
     }
 

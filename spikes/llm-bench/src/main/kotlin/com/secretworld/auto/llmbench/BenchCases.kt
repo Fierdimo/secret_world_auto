@@ -40,6 +40,12 @@ object BenchCases {
             override val label get() = describe(command)
         }
 
+        /** Varias respuestas igual de buenas. */
+        data class AnyOf(val options: List<Expect>) : Expect {
+            override fun matches(command: VoiceCommand) = options.any { it.matches(command) }
+            override val label get() = options.joinToString(" / ") { it.label }
+        }
+
         /** Cualquier búsqueda con algo que buscar: la palabra exacta no se puntúa. */
         data object AnySearch : Expect {
             override fun matches(command: VoiceCommand) = command is VoiceCommand.FindPlaces && command.query.isNotBlank()
@@ -56,9 +62,13 @@ object BenchCases {
         /** Lo último enumerado, para "el segundo". */
         val listed: List<Place> = emptyList(),
     ) {
-        fun memory() = ConversationMemory().apply {
-            focus?.let { focusOn(it) }
-            listed(listed)
+        // Con nombres propios del caso: dentro de `apply`, `focus` y `listed`
+        // son los de la memoria —vacíos—, y el banco medía sin foco ni lista.
+        fun memory(): ConversationMemory {
+            val memory = ConversationMemory()
+            this.focus?.let { memory.focusOn(it) }
+            memory.listed(this.listed)
+            return memory
         }
     }
 
@@ -112,7 +122,8 @@ object BenchCases {
      * acertar. Mismo juego de órdenes que el prompt.
      */
     val TRICKY: List<Case> = listOf(
-        Case(EN, "tell me about this stop", Expect.Is(VoiceCommand.TellMeMore), focus = castle),
+        // Contar la parada o seguir contándola: las dos valen.
+        Case(EN, "tell me about this stop", Expect.AnyOf(listOf(Expect.Is(VoiceCommand.TellMeMore), Expect.Is(VoiceCommand.TellMeAbout(castle)))), focus = castle),
         Case(EN, "don't stop, tell me more", Expect.Is(VoiceCommand.TellMeMore), focus = trevi),
         Case(EN, "no wait, take me to the castle instead", Expect.Is(VoiceCommand.TakeMeThere(castle)), focus = trevi),
         Case(EN, "forget the coffee, what's around here", Expect.Is(VoiceCommand.WhatIsNearby)),
