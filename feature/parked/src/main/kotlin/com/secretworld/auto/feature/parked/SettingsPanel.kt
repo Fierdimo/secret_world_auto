@@ -67,6 +67,9 @@ fun SettingsPanel(
     /** A qué navegador van las rutas; vacío, no hay nada que elegir y no sale. */
     navigators: List<NavigatorOption> = emptyList(),
     onNavigator: (String?) -> Unit = {},
+    /** Si avisa al pasar por delante de algo; `null`, no sale. */
+    passingCues: Boolean? = null,
+    onPassingCues: (Boolean) -> Unit = {},
 ) {
     val d = CarTheme.dimens
     Column(
@@ -114,6 +117,16 @@ fun SettingsPanel(
             Spacer(Modifier.height(d.spaceM))
             SectionLabel(stringResource(R.string.navigator))
             OptionGrid(navigators.map { Option(it.label, it.selected) { onNavigator(it.packageName) } })
+        }
+        // Avisar al pasar por delante de algo, con una frase y la pregunta.
+        if (passingCues != null) {
+            Spacer(Modifier.height(d.spaceM))
+            SectionLabel(stringResource(R.string.passing_cues))
+            OptionGrid(
+                listOf(true to R.string.on, false to R.string.off).map { (on, name) ->
+                    Option(stringResource(name), on == passingCues) { onPassingCues(on) }
+                },
+            )
         }
         Spacer(Modifier.height(d.spaceM))
         if (voiceInstalled != null) {

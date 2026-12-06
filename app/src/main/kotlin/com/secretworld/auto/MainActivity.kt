@@ -251,7 +251,15 @@ class MainActivity : ComponentActivity() {
     /** Se cumplió el tiempo en la parada y se propuso seguir; un "sí" sigue. */
     private var moveOnOffered = false
 
-    // Avisos al pasar por delante de algo: ver checkPassingBy.
+    // Avisos al pasar por delante de algo: ver checkPassingBy. Se pueden apagar en Ajustes.
+    private val passingCuesOn by lazy { MutableStateFlow(settingsPrefs.getBoolean(PASSING_CUES_KEY, true)) }
+
+    private fun setPassingCues(on: Boolean) {
+        settingsPrefs.edit().putBoolean(PASSING_CUES_KEY, on).apply()
+        passingCuesOn.value = on
+        if (!on) passingOffered = null
+    }
+
     private val passingBy = com.secretworld.auto.domain.PassingBy()
     private var passingOffered: Place? = null
     private var lastPassingAt = 0L
@@ -1690,6 +1698,8 @@ class MainActivity : ComponentActivity() {
                 onDarkTheme = ::setDarkTheme,
                 navigators = navigatorOptions(navigatorChoice.collectAsState().value),
                 onNavigator = ::setNavigator,
+                passingCues = passingCuesOn.collectAsState().value,
+                onPassingCues = ::setPassingCues,
                 onRemoveVoice = { },
                 onClose = { onPanel(Panel.Home) },
                 testingStatus = "${stringResource(if (mode == DrivingMode.PARKED) R.string.mode_parked else R.string.mode_driving)} · %.0f km/h"
@@ -2813,6 +2823,7 @@ class MainActivity : ComponentActivity() {
                 passingPlaces = catalogue.nearby(state.position, language = language).places.filterNot(PlaceKinds::isCityGuide)
             }
         }
+        if (!passingCuesOn.value) return
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastPassingAt < PASSING_GAP_MS) return
         if (narration.silent.value || narration.state.value !is NarrationController.State.Idle) return
@@ -3616,6 +3627,7 @@ class MainActivity : ComponentActivity() {
         /** Hasta dónde llega el rastreo antes de rendirse. */
         const val SCAN_MAX_M = 32_000.0
         const val RADIUS_KEY = "radius_km"
+        const val PASSING_CUES_KEY = "passing_cues"
         const val DEFAULT_RADIUS_KM = 3
         val RADII_KM = listOf(1, 3, 5, 10)
         /** Marca, invisible, de una lista de parecidos: su título va tal cual. */
