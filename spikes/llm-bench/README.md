@@ -1,7 +1,11 @@
-# Banco de modelos de lenguaje — Gemma 3 1B frente a Qwen3 0.6B
+# Banco de modelos de lenguaje
 
-Responde a una pregunta: **¿puede un modelo más pequeño sustituir a Gemma 3 1B
-en la app sin entender peor?**
+Empezó con una pregunta: **¿puede un modelo más pequeño sustituir a Gemma 3 1B
+en la app sin entender peor?** (Qwen3 0.6B, abajo). Desde 2026‑12 responde a
+otra: **¿hace falta un modelo propio, y cuánto pesa en Pleos?** La gramática
+sola confunde órdenes por palabras parecidas, y el SDK de LLM de Pleos se
+retiró en Playground v2.6.0 en favor de Gleo Interface. Esa interfaz no da un
+modelo a la app: solo invoca hasta tres funciones, y únicamente en inglés.
 
 | | Gemma 3 1B (el de la app) | Qwen3 0.6B |
 |---|---|---|
@@ -34,17 +38,50 @@ El script compila el APK si hace falta, lo instala y descarga Qwen si no está e
 modelo al teléfono solo si no está ya. Después ejecuta cada modelo en un proceso
 nuevo y deja en [results/](results/) el log y un TSV por modelo.
 
+### En el emulador de Pleos
+
+`run.sh` no sirve aquí: la app corre en el usuario 10, adb no puede escribir
+en sus carpetas y la imagen no tiene root. El banco descarga el modelo del Mac
+a su carpeta interna:
+
+```bash
+# En el Mac, con los modelos en una carpeta
+python3 -m http.server 8765
+adb reverse tcp:8765 tcp:8765
+adb shell am start --user 10 -S -n com.secretworld.auto.llmbench/.BenchActivity \
+  --es model gemma4 --es cache none \
+  --es fetch http://localhost:8765/gemma4.litertlm --es to models/gemma4-e2b/model.litertlm
+adb logcat -s SWLlmBench -v raw      # hasta "BENCH DONE"
+```
+
+- `--es model`: `grammar` (sin modelo), `gemma`, `gemma4` o `qwen`.
+- Con `--es fetch`, si el archivo ya está y tiene el mismo tamaño, no se
+  descarga otra vez.
+- `--es cache none` desactiva la caché de pesos de XNNPack, que va en disco.
+  Esa caché no cabe junto a Gemma 4 en los 5,8 GB de `/data`. Sin ella los pesos
+  se reempaquetan en memoria en cada carga: más RAM y más tiempo de carga.
+- En un Mac con Apple Silicon, el AVD necesita
+  `kernel.parameters = arm64.nosve arm64.nosme` en su `config.ini`. Sin eso el
+  sistema invitado anuncia SVE y SME, que el hipervisor no ejecuta, y LiteRT
+  muere con SIGILL en la primera respuesta.
+
 ## Qué mide
 
-[24 frases](src/main/kotlin/com/secretworld/auto/llmbench/BenchCases.kt): 12 en
-italiano, 6 en inglés y 6 en español, con la orden esperada para cada una. Los
-lugares son el Panteón, la Fontana de Trevi, el Castel Sant'Angelo y la Piazza
-Navona, a propósito distintos de los de los ejemplos del prompt.
+[38 frases](src/main/kotlin/com/secretworld/auto/llmbench/BenchCases.kt), cada
+una con la orden esperada. 24 son normales: 12 en italiano, 6 en inglés y 6 en
+español. Las otras 14 son **trampas**: negaciones y cambios de idea que
+confunden a una gramática por palabras parecidas («don't stop, tell me more»,
+«no me cuentes más de la fuente, llévame al castillo»). Los lugares son el
+Panteón, la Fontana de Trevi, el Castel Sant'Angelo y la Piazza Navona, a
+propósito distintos de los de los ejemplos del prompt.
 
-- **Aciertos** por idioma. Una búsqueda cuenta como acierto con cualquier
-  palabra; las demás órdenes tienen que coincidir, lugar incluido.
+- **Aciertos** por idioma, y por separado en frases normales y trampas. Una
+  búsqueda cuenta como acierto con cualquier palabra. Las demás órdenes tienen
+  que coincidir, lugar incluido. Navegar a un lugar por su nombre también
+  cuenta si el nombre es el del lugar esperado.
 - **Tiempo por orden**: la mediana, el máximo y la primera orden.
-- **Memoria** (PSS) antes y después de cargar el modelo.
+- **Memoria** (PSS) antes y después de cargar el modelo, y la máxima durante
+  la prueba.
 - **La frase que diría**, para juzgar a mano si contesta en el idioma del conductor.
 
 ## Resultado (2026‑11‑03): Qwen3 0.6B descartado
@@ -76,9 +113,87 @@ Pleos a través de la interfaz `LanguageModel`, así que el modelo de la demo es
 provisional por diseño. Ver
 [../../docs/PLEOS-SDK-SURFACE.md](../../docs/PLEOS-SDK-SURFACE.md).
 
+## Resultado (2026‑12‑06): Gemma 4 E2B entiende, pero aún es lento
+
+Medido en el emulador oficial de Pleos Connect v2.1.0:
+- 4 núcleos arm64 sobre un Mac con Apple A18 Pro y 8 GB;
+- 4 GB de RAM, de los que quedaban unos 1,6 GB libres con el navegador de Pleos
+  en marcha;
+- Organic Maps cerrado.
+
+No había un coche ni el moto g75 a mano. Las 38 frases:
+
+| | Gramática | Gemma 3 1B | Gemma 4 E2B |
+|---|---|---|---|
+| Frases normales | 16/24 | 0/10, y se cae | **20/24** |
+| Trampas | 6/14 | — | **9/14** |
+| Total | 22/38 | — | **29/38** |
+| Tiempo por orden | mediana 17 ms | 3 a 8 s | **mediana 9,5 s**; la primera, 29 s |
+| Carga | — | 2,6 s + 15,6 s el prefijo | 55 a 60 s, sin caché de pesos |
+| Memoria máxima | 90 MB | 923 MB | **2,74 GB**, sin caché de pesos |
+| Descarga | 0 | 530 MB | **2,6 GB** |
+
+Motores: Gemma 3 1B con MediaPipe 0.10.35 y `GemmaLanguageModel`; Gemma 4 E2B
+con LiteRT-LM 0.20.1 y `LiteRtLanguageModel`, en CPU.
+
+**Gemma 3 1B, descartado.**
+- No sigue el formato: contesta en lenguaje natural («What's nearby | This place
+  serves pizza!») en vez de con una herramienta.
+- Una vez entró en bucle («This one – This one – …»).
+- MediaPipe se cae con SIGSEGV en `OutputStreamObserver::Notify`, al usar una
+  referencia JNI inválida. Pasó tras diez frases en una ejecución, y antes de la
+  primera en otra. Con la app depurable, CheckJNI detiene el proceso en el
+  mismo punto.
+- **La app usa el mismo `GemmaLanguageModel`**, así que es un riesgo también
+  fuera del banco.
+
+**Gemma 4 E2B es el primero que entiende la intención**:
+- «forget the coffee, what's around here» → `what_is_nearby`
+- «basta con le chiese, portami alla fontana» → `take_me_there` Trevi
+- «non voglio mangiare, dimmi cosa c'è qui intorno» → `what_is_nearby`
+- «no more stories for now please» → `stop`
+
+Falla en otros casos:
+- «sigue contando» → `tell_me_about`
+- «non fermarti, continua» → `stop`
+- «tell me about this stop» → otro lugar
+- «che bel tempo oggi eh» → `tell_me_about`
+
+**La gramática y Gemma 4 se complementan.** La gramática acierta «sigue
+contando», «non fermarti» y «qué es eso de la plaza», que es justo donde Gemma 4
+falla. Juntos acertarían 13 de las 14 trampas.
+
+**La frase que diría no vale para decirla en voz alta**: contesta en inglés a
+frases en italiano o español («Routing you to Castel Sant'Angelo…»).
+
+**¿Es tolerable el peso?**
+- **Disco:** la descarga de 2,6 GB es asumible como descarga opcional por wifi,
+  del tamaño de un mapa sin conexión. Además hace falta la caché de pesos de
+  XNNPack, de tamaño sin medir: no cupo en los 270 MB que quedaban libres en
+  el emulador.
+- **Memoria:** 2,74 GB sin caché. Con caché los pesos se leen del disco a
+  demanda, y Google da 1,7 GB de pico en CPU.
+- **Tiempo:** 9,5 s por orden no sirve para voz. El asistente de Pleos corta a
+  los 7 s. Dos causas:
+  - LiteRT-LM vuelve a leer el prefijo, unos 700 tokens, en cada orden;
+  - son cuatro núcleos emulados, compartidos con el navegador de Pleos.
+
+**Decisión provisional:**
+- La gramática contesta al instante solo cuando la orden es inequívoca; lo demás
+  pasa al modelo.
+- El modelo es Gemma 4 E2B, descargado al primer uso y no dentro del APK.
+- Solo decide la orden. Lo que se dice sale del `Phrasebook`.
+- Antes de integrarlo:
+  - reutilizar el prefijo entre órdenes, o acortarlo;
+  - probar la GPU;
+  - preguntar a 42dot cuánta RAM y cuánto almacenamiento tiene una app, y si
+    hay acceso a GPU o NPU.
+
+  El emulador no puede medir el SoC real (posiblemente un Snapdragon SA8255).
+
 ## Límites
 
-- Un teléfono no es el coche. Sirve para comparar los dos modelos entre sí, no
-  para prometer tiempos en Pleos.
+- Ni un teléfono ni el emulador son el coche. Sirven para comparar los modelos
+  entre sí, no para prometer tiempos en Pleos.
 - Las frases no pasan antes por la gramática. En la app el modelo solo ve lo que
   la gramática no entiende, así que aquí se le exige más que en el uso real.
