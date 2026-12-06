@@ -97,6 +97,7 @@ import com.secretworld.auto.domain.ConversationMemory
 import com.secretworld.auto.domain.Bounds
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.DrivingMode
+import com.secretworld.auto.domain.Ambiguity
 import com.secretworld.auto.domain.GrammarIntentResolver
 import com.secretworld.auto.domain.IntentPrompt
 import com.secretworld.auto.domain.IntentResolver
@@ -155,7 +156,12 @@ import com.secretworld.auto.feature.parked.LanguageOption
 import com.secretworld.auto.feature.parked.NavigatorOption
 import com.secretworld.auto.feature.parked.PlaceDetailPanel
 import com.secretworld.auto.feature.parked.SettingsPanel
+import com.secretworld.auto.feature.parked.Understanding
 import com.secretworld.auto.feature.voice.GemmaLanguageModel
+import com.secretworld.auto.feature.voice.Gemma4Download
+import com.secretworld.auto.feature.voice.OnDeviceLanguageModel
+import com.secretworld.auto.feature.voice.RemoteLanguageModel
+import com.secretworld.auto.feature.voice.SharedRemoteLanguageModel
 import com.secretworld.auto.feature.voice.HandsFree
 import com.secretworld.auto.feature.voice.ModelCatalog
 import com.secretworld.auto.feature.voice.ModelStore
@@ -232,7 +238,7 @@ class MainActivity : ComponentActivity() {
 
     /** Su historia está en otro idioma y aquí no hay modelo con que traducirla. */
     private fun untranslatable(place: Place): Boolean =
-        gemma == null && place.contentLanguage != null && place.contentLanguage != language
+        translator == null && place.contentLanguage != null && place.contentLanguage != language
 
     /** La conversación para armar un itinerario: lo que se preguntó o propuso. */
     private val itinerary = ItineraryConversation()
@@ -253,6 +259,26 @@ class MainActivity : ComponentActivity() {
 
     // Avisos al pasar por delante de algo: ver checkPassingBy. Se pueden apagar en Ajustes.
     private val passingCuesOn by lazy { MutableStateFlow(settingsPrefs.getBoolean(PASSING_CUES_KEY, true)) }
+
+    // Gemma 4 para las frases complejas: se baja en Ajustes y se puede apagar sin borrarlo.
+    private val understandingOn by lazy { MutableStateFlow(settingsPrefs.getBoolean(UNDERSTANDING_KEY, true)) }
+
+    private fun setUnderstanding(on: Boolean) {
+        settingsPrefs.edit().putBoolean(UNDERSTANDING_KEY, on).apply()
+        understandingOn.value = on
+        if (on) attachGemma4() else detachGemma4()
+    }
+
+    /** Lo que enseña Ajustes del modelo para frases complejas. */
+    private fun understandingSetting(download: Gemma4Download.State, on: Boolean): Understanding {
+        val size = Gemma4Download.sizeGb(resources.configuration.locales[0])
+        return when (download) {
+            Gemma4Download.State.Missing -> Understanding.Missing(size)
+            is Gemma4Download.State.Failed -> Understanding.Missing(size, failed = true)
+            is Gemma4Download.State.Downloading -> Understanding.Downloading(download.percent)
+            Gemma4Download.State.Installed -> Understanding.Installed(on)
+        }
+    }
 
     private fun setPassingCues(on: Boolean) {
         settingsPrefs.edit().putBoolean(PASSING_CUES_KEY, on).apply()
@@ -652,7 +678,19 @@ class MainActivity : ComponentActivity() {
     /** Qué modelo se está descomprimiendo, para la pantalla de carga. */
     private val modelsStage = MutableStateFlow(LoadingStage.LISTENING)
     private var onDevice: OnDeviceVoiceInput? = null
-    private var gemma: GemmaLanguageModel? = null
+
+    /**
+     * El modelo que entiende lo que la gramática no: Gemma 4 si se bajó y está
+     * encendido en Ajustes, si no Gemma 3 si la versión lo trae. `null`, solo
+     * la gramática.
+     */
+    private var llm: OnDeviceLanguageModel? = null
+
+    /**
+     * Quien traduce las historias que no están en el idioma elegido. Solo Gemma
+     * 3: el prompt de traducción usa su plantilla de chat.
+     */
+    private val translator: GemmaLanguageModel? get() = llm as? GemmaLanguageModel
 
     /** Las credenciales de *My Project* en Pleos, si se compiló con ellas. */
     private val pleosCredentials: PleosCredentials? by lazy {
@@ -772,7 +810,7 @@ class MainActivity : ComponentActivity() {
         // La voz se monta antes que la narración: si hay modelo de lenguaje, la
         // narración traduce con él lo que el catálogo no tenga en el idioma.
         setUpVoice()
-        val texts = gemma?.let { TranslatingNarrationTexts(this, catalogue, it) } ?: catalogue
+        val texts = translator?.let { TranslatingNarrationTexts(this, catalogue, it) } ?: catalogue
         narration = NarrationController(
             this,
             texts,
@@ -926,7 +964,7 @@ class MainActivity : ComponentActivity() {
                 val upcoming = remember(places, positionKey, mode, skipped) {
                     // Con el modelo, lo que solo tiene texto en otro idioma se traduce
                     // al narrarlo: la voz ve los mismos sitios que la pantalla.
-                    queue.next(vehicleState, places, skipped, language, limit = 12, translates = gemma != null)
+                    queue.next(vehicleState, places, skipped, language, limit = 12, translates = translator != null)
                         .ifEmpty {
                             places.filter { it.id !in skipped }
                                 .sortedBy { vehicleState.position.distanceTo(it.position) }
@@ -1149,14 +1187,19 @@ class MainActivity : ComponentActivity() {
                     }
                     // Pedir ir a un sitio concreto es más preciso que buscar un tipo:
                     // «llevábame» no se entendía y la otra lectura, «llévame», sí.
-                    val resolution = understood.firstOrNull { picksListed(it.command) }
-                        ?: understood.firstOrNull { it.command is VoiceCommand.NavigateToNamed || it.command is VoiceCommand.TakeMeThere }
-                        ?: understood.firstOrNull { (it.command as? VoiceCommand.FindPlaces)?.let { find -> VoiceGrammar.searchCategoryOf(find.query) != null } ?: false }
-                        ?: understood.firstOrNull()
-                        ?: resolver.resolve(order, nameable, memory)
+                    // Con una negación o un cambio de idea, lo que lea la gramática
+                    // puede ser lo contrario de lo pedido: decide el modelo, y si
+                    // no contesta a tiempo, la gramática (LayeredIntentResolver).
+                    val grammarReading = if (llm != null && Ambiguity.of(order)) null else {
+                        understood.firstOrNull { picksListed(it.command) }
+                            ?: understood.firstOrNull { it.command is VoiceCommand.NavigateToNamed || it.command is VoiceCommand.TakeMeThere }
+                            ?: understood.firstOrNull { (it.command as? VoiceCommand.FindPlaces)?.let { find -> VoiceGrammar.searchCategoryOf(find.query) != null } ?: false }
+                            ?: understood.firstOrNull()
+                    }
+                    val resolution = grammarReading ?: resolver.resolve(order, nameable, memory)
                     VoiceTiming.understood(resolution.command::class.simpleName.orEmpty(), (System.nanoTime() - resolvedAt) / 1_000_000)
                     Log.i("SWVoice", "«$order» → ${resolution.command::class.simpleName} en ${(System.nanoTime() - resolvedAt) / 1_000_000} ms" +
-                        " (LLM ${gemma?.let { when { it.ready -> "listo"; it.failed -> "no disponible"; else -> "cargando" } } ?: "ausente"})" +
+                        " (LLM ${llm?.let { "${it.name} " + when { it.ready -> "listo"; it.failed -> "no disponible"; else -> "cargando" } } ?: "ausente"})" +
                         (resolution.reply?.let { " · dice: «$it»" } ?: ""))
                     val context = Phrasebook.Context(vehicleState.position, upcoming, memory, language)
                     val reply = if (said.direct && resolution.command is VoiceCommand.NotUnderstood) {
@@ -1700,6 +1743,12 @@ class MainActivity : ComponentActivity() {
                 onNavigator = ::setNavigator,
                 passingCues = passingCuesOn.collectAsState().value,
                 onPassingCues = ::setPassingCues,
+                understanding = understandingSetting(
+                    Gemma4Download.state(this).collectAsState().value,
+                    understandingOn.collectAsState().value,
+                ),
+                onDownloadUnderstanding = { Gemma4Download.start(this) },
+                onUnderstanding = ::setUnderstanding,
                 onRemoveVoice = { },
                 onClose = { onPanel(Panel.Home) },
                 testingStatus = "${stringResource(if (mode == DrivingMode.PARKED) R.string.mode_parked else R.string.mode_driving)} · %.0f km/h"
@@ -2543,7 +2592,7 @@ class MainActivity : ComponentActivity() {
         // Una palabra suelta no se le pregunta: "para" llegó a leerse como
         // "guárdalo" y, ya guardado, arrancó la ruta.
         if (heard.trim().split(Regex("\\s+")).size < MODEL_MIN_WORDS) return false
-        val model: com.secretworld.auto.domain.LanguageModel = gemma?.takeIf { it.ready } ?: return false
+        val model: com.secretworld.auto.domain.LanguageModel = llm?.takeIf { it.ready } ?: return false
         itinerary.restore(pending)
         lifecycleScope.launch {
             val heardAs = try {
@@ -3241,7 +3290,6 @@ class MainActivity : ComponentActivity() {
         if (BuildConfig.PLEOS_SERVICES) return setUpPleosVoice()
         val models = ModelStore(this)
         val local = OnDeviceVoiceInput(this, models, language)
-        val llm = SharedLanguageModel.get(this)
 
         // Lo que trae el APK cuenta como instalado: se instala justo abajo, antes
         // de cargarlo. Es lo que hace que la demo funcione sin adb ni CDN.
@@ -3256,23 +3304,25 @@ class MainActivity : ComponentActivity() {
         // que reabrirlo en cada frase, fallaba y le quitaba el audio a la narración.
         voiceInput = if (local.available || local.bundled) local.also { onDevice = it } else NoVoiceInput(language)
         handsFree = HandsFree(voiceInput, lifecycleScope, appSpeaking)
-        resolver = LayeredIntentResolver(
-            grammar = grammar,
-            // Sin IA, para medir cuánto pesa al arrancar sin recompilar:
-            // adb shell am start ... --ez llm false
-            fallback = if ((llm.available || llm.bundled) && intent.getBooleanExtra("llm", true)) {
-                LlmIntentResolver(llm.also { gemma = it }, position = { vehicle.state.value.position }, language = language) {
-                    Log.e("SWVoice", "el LLM no contestó", it)
-                }
-            } else {
-                null
-            },
-        )
+        // Sin IA, para medir cuánto pesa al arrancar sin recompilar:
+        // adb shell am start ... --ez llm false
+        llm = if (intent.getBooleanExtra("llm", true)) chooseModel(models) else null
+        resolver = resolverFor(llm)
         Log.i(
             "SWVoice",
             "micrófono: ${if (onDevice != null) "en el dispositivo" else "sistema"} · " +
-                "LLM: ${if (gemma != null) "gemma 3 1b" else "no instalado"}",
+                "LLM: ${llm?.name ?: "no instalado"}",
         )
+        // Gemma 4 se baja desde Ajustes: al terminar, entra sin reabrir nada.
+        lifecycleScope.launch {
+            Gemma4Download.state(this@MainActivity).collect { state ->
+                if (state == Gemma4Download.State.Installed && understandingOn.value && llm !is RemoteLanguageModel &&
+                    intent.getBooleanExtra("llm", true)
+                ) {
+                    attachGemma4()
+                }
+            }
+        }
 
         lifecycleScope.launch {
             installBundledModels(models)
@@ -3282,20 +3332,76 @@ class MainActivity : ComponentActivity() {
             // menos urgente, y hasta que esté la gramática sigue atendiendo.
             // Medido en un Snapdragon 685: cargándolo a la vez, la voz tardaba
             // 57 s en estar lista; sin él, 6,5.
-            if (gemma != null) {
+            val model = llm
+            if (model != null) {
                 kotlinx.coroutines.withTimeoutOrNull(VOICE_FIRST_MS) { narration.warm.first { it } }
                 lastVoiceActivity = SystemClock.elapsedRealtime()
-            }
-            gemma?.load()?.onFailure { Log.e("SWVoice", "LLM", it) }
-            // Prepararlo ocupa todos los núcleos —en un Snapdragon 685, más de un
-            // minuto— y la escucha y la voz se arrastran mientras tanto. Se hace
-            // en un rato quieto: lo esencial lo resuelve la gramática, y el
-            // modelo es solo para lo que ella no entiende.
-            if (gemma != null) {
-                awaitQuiet()
-                gemma?.warm(IntentPrompt.PREFIX)
+                loadModel(model)
             }
         }
+    }
+
+    /**
+     * Qué modelo entiende lo que la gramática no. Gemma 4 si se bajó y está
+     * encendido: entiende negaciones y cambios de idea que Gemma 3 no. Si no,
+     * Gemma 3, si esta versión lo trae dentro.
+     */
+    private fun chooseModel(models: ModelStore): OnDeviceLanguageModel? {
+        if (understandingOn.value && models.isAvailable(ModelCatalog.LLM_GEMMA4)) return SharedRemoteLanguageModel.get(this)
+        val gemma3 = SharedLanguageModel.get(this)
+        return gemma3.takeIf { it.available || it.bundled }
+    }
+
+    /**
+     * La gramática primero; el modelo, para lo que ella no entiende o puede
+     * entender mal. De Gemma 4 solo cuenta la herramienta: lo que se dice sale
+     * del [Phrasebook], porque a veces contesta en inglés a una frase en italiano.
+     */
+    private fun resolverFor(model: OnDeviceLanguageModel?): IntentResolver {
+        val gemma4 = model is RemoteLanguageModel
+        return LayeredIntentResolver(
+            grammar = grammar,
+            fallback = model?.let {
+                LlmIntentResolver(it, position = { vehicle.state.value.position }, language = language, speaks = !gemma4) { failure ->
+                    Log.e("SWVoice", "el LLM no contestó", failure)
+                }
+            },
+            timeoutMs = if (gemma4) GEMMA4_TIMEOUT_MS else LayeredIntentResolver.DEFAULT_TIMEOUT_MS,
+        )
+    }
+
+    /**
+     * Carga el modelo y, en un rato quieto, le deja el prefijo procesado.
+     * Prepararlo ocupa todos los núcleos —en un Snapdragon 685, más de un
+     * minuto— y la escucha y la voz se arrastran mientras tanto: lo esencial lo
+     * resuelve la gramática, y el modelo es solo para lo que ella no entiende.
+     */
+    private suspend fun loadModel(model: OnDeviceLanguageModel) {
+        model.load().onFailure { Log.e("SWVoice", "LLM ${model.name}", it) }.onSuccess {
+            awaitQuiet()
+            if (llm === model) model.warm(IntentPrompt.PREFIX)
+        }
+    }
+
+    /** Pasa a Gemma 4 sin reabrir la pantalla: la narración no se corta. */
+    private fun attachGemma4() {
+        if (llm is RemoteLanguageModel || !ModelStore(this).isAvailable(ModelCatalog.LLM_GEMMA4)) return
+        // Dos modelos a la vez no caben: Gemma 3 se suelta.
+        (llm as? GemmaLanguageModel)?.release()
+        val model = SharedRemoteLanguageModel.get(this)
+        llm = model
+        resolver = resolverFor(model)
+        Log.i("SWVoice", "LLM: ${model.name}")
+        lifecycleScope.launch { loadModel(model) }
+    }
+
+    /** Apaga Gemma 4: su proceso se cierra y la gramática atiende sola. */
+    private fun detachGemma4() {
+        val model = llm as? RemoteLanguageModel ?: return
+        model.release()
+        llm = null
+        resolver = resolverFor(null)
+        Log.i("SWVoice", "LLM apagado")
     }
 
     /**
@@ -3497,7 +3603,7 @@ class MainActivity : ComponentActivity() {
         narration.release()
         // Solo al salir de verdad: al reabrirse —cambio de idioma— el modelo se
         // queda cargado para la actividad nueva.
-        if (isFinishing) gemma?.release()
+        if (isFinishing) llm?.release()
         (voiceInput as? PleosVoiceInput)?.release()
         pleosNavigation.release()
     }
@@ -3628,6 +3734,12 @@ class MainActivity : ComponentActivity() {
         const val SCAN_MAX_M = 32_000.0
         const val RADIUS_KEY = "radius_km"
         const val PASSING_CUES_KEY = "passing_cues"
+        const val UNDERSTANDING_KEY = "understanding_gemma4"
+        /**
+         * Lo que se espera a Gemma 4 antes de quedarse con lo que entendió la
+         * gramática: lo mismo que se da el asistente de Pleos a sus funciones.
+         */
+        const val GEMMA4_TIMEOUT_MS = 7_000L
         const val DEFAULT_RADIUS_KM = 3
         val RADII_KM = listOf(1, 3, 5, 10)
         /** Marca, invisible, de una lista de parecidos: su título va tal cual. */

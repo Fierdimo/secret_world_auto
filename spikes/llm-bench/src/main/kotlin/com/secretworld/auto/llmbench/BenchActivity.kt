@@ -9,12 +9,15 @@ import android.util.Log
 import android.view.WindowManager
 import android.widget.ScrollView
 import android.widget.TextView
+import com.secretworld.auto.domain.Ambiguity
 import com.secretworld.auto.domain.GrammarIntentResolver
 import com.secretworld.auto.domain.IntentPrompt
 import com.secretworld.auto.domain.IntentResolver
 import com.secretworld.auto.domain.LanguageModel
+import com.secretworld.auto.domain.LayeredIntentResolver
 import com.secretworld.auto.domain.LlmIntentResolver
 import com.secretworld.auto.feature.voice.GemmaLanguageModel
+import com.secretworld.auto.feature.voice.LiteRtLanguageModel
 import com.secretworld.auto.feature.voice.ModelStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -84,7 +87,9 @@ class BenchActivity : Activity() {
                 line("prefijo preparado en ${ms(warm)} ms")
                 gemma to gemma::release
             }
-            "gemma4" -> {
+            // `hybrid`: lo que hace la app. La gramática, y Gemma 4 para lo que
+            // ella no entiende o puede entender mal (LayeredIntentResolver).
+            "gemma4", "hybrid" -> {
                 val file = File(filesDir, "models/gemma4-e2b/model.litertlm")
                 // `--es cache none`: sin la caché de pesos en disco, que es casi
                 // otro modelo entero y no cabe en el emulador de Pleos.
@@ -93,7 +98,10 @@ class BenchActivity : Activity() {
                 val gemma4 = LiteRtLanguageModel(file, weightCache)
                 gemma4.load().getOrElse { return fail("no cargó Gemma 4: $it") }
                 line("cargado en ${ms(started)} ms")
-                gemma4 to gemma4::release
+                val warm = System.nanoTime()
+                gemma4.warm(IntentPrompt.PREFIX)
+                line("prefijo preparado en ${ms(warm)} ms")
+                gemma4 to { kotlinx.coroutines.runBlocking { gemma4.release() } }
             }
             else -> {
                 val file = File(filesDir, "models/qwen3-0.6b/model.litertlm").takeIf { it.isFile }
@@ -101,7 +109,7 @@ class BenchActivity : Activity() {
                 val qwen = LiteRtLanguageModel(file, cacheDir)
                 qwen.load().getOrElse { return fail("no cargó Qwen: $it") }
                 line("cargado en ${ms(started)} ms")
-                qwen to qwen::release
+                qwen to { kotlinx.coroutines.runBlocking { qwen.release() } }
             }
         }
         line("memoria: ${pssBefore} MB antes, ${pssMb()} MB con el modelo")
@@ -112,6 +120,16 @@ class BenchActivity : Activity() {
         val results = BenchCases.ALL.map { case ->
             val resolver: IntentResolver = if (model == null) {
                 GrammarIntentResolver(case.language)
+            } else if (which == "hybrid") {
+                // Como en la app, pero esperando lo que haga falta: aquí se mide
+                // si acierta, y el tiempo se anota aparte.
+                LayeredIntentResolver(
+                    GrammarIntentResolver(case.language),
+                    LlmIntentResolver(model as LanguageModel, position = { BenchCases.HERE }, language = case.language, speaks = false) {
+                        Log.e(TAG, "el modelo falló", it)
+                    },
+                    timeoutMs = 120_000,
+                )
             } else {
                 LlmIntentResolver(
                     model as LanguageModel,
@@ -128,7 +146,12 @@ class BenchActivity : Activity() {
             val ok = case.expect.matches(resolution.command)
             val got = BenchCases.describe(resolution.command)
             line("${if (ok) "OK  " else "MAL "}${if (tricky) "T" else " "} ${case.language.code} ${elapsed.toString().padStart(6)} ms  «${case.heard}»")
-            line("        esperado ${case.expect.label} · obtenido $got")
+            // En la mezcla, si la frase pasó por el modelo o se quedó en la gramática.
+            val route = if (which != "hybrid") "" else {
+                val grammarGot = GrammarIntentResolver(case.language).resolve(case.heard, BenchCases.PLACES, case.memory()).command
+                if (grammarGot is com.secretworld.auto.domain.VoiceCommand.NotUnderstood || Ambiguity.of(case.heard)) " · por el modelo" else " · gramática"
+            }
+            line("        esperado ${case.expect.label} · obtenido $got$route")
             line("        dice: ${resolution.reply ?: "-"}")
             rows += listOf(which, case.language.code, ok, elapsed, case.heard, case.expect.label, got, resolution.reply.orEmpty())
                 .joinToString("\t") { it.toString().replace('\t', ' ') }

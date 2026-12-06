@@ -28,6 +28,10 @@
     <string name="passing_cues">Avisar al pasar por un sitio</string>
     <string name="on">Sí</string>
     <string name="off">No</string>
+    <string name="understanding">Entender frases complejas</string>
+    <string name="understanding_download">Descargar · %1$s GB</string>
+    <string name="understanding_retry">Reintentar · %1$s GB</string>
+    <string name="understanding_downloading">Descargando · %1$d %%</string>
     <string name="navigator_default">Automático</string>
     <string name="radius_km">%1$d km</string>
     <string name="see_more">Ver más</string>

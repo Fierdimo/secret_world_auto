@@ -191,6 +191,57 @@ frases en italiano o español («Routing you to Castel Sant'Angelo…»).
 
   El emulador no puede medir el SoC real (posiblemente un Snapdragon SA8255).
 
+## Resultado (2026‑12‑06, segunda medida): la gramática y Gemma 4 juntos
+
+Lo que hace ahora la app (`--es model hybrid`):
+- la gramática contesta al instante;
+- pasan al modelo solo las frases que no entiende y las que llevan una negación
+  o un cambio de idea (`Ambiguity`): «forget…», «basta con…», «no me…»,
+  «invece…»;
+- del modelo solo cuenta la herramienta: corta en la barra y no escribe la frase.
+
+Gemma 4 lee el prefijo una vez (`runPrefill` y `Session.clone()`, que LiteRT-LM
+0.20.1 sí tiene), con 2048 tokens de contexto y la caché de pesos en disco.
+Medido en el mismo emulador, ya con `/data` de 12 GB:
+
+| | Gramática | Gemma 4 E2B solo | **Gramática + Gemma 4** |
+|---|---|---|---|
+| Frases normales | 19/24 | 22/24 | **24/24** |
+| Trampas | 8/14 | 9/14 | **11/14** |
+| Total | 27/38 | 31/38 | **35/38** |
+| Tiempo por orden | mediana 21 ms | mediana 4,4 s | **mediana 23 ms** |
+| Las que van al modelo | — | todas | 12 de 38: de 1,8 a 4 s, una de 8,9 s |
+| Carga | — | 3 a 5 s, con la caché ya hecha | igual |
+| Memoria máxima | 80 MB | 1,57 GB | 1,49 GB |
+
+- **La caché de pesos lo cambia todo.** Sin ella, la carga eran 55 a 60 s y la
+  memoria 2,7 GB. Con ella, la primera carga son 9 s y las siguientes de 3 a 5 s,
+  con 1,5 GB.
+- **Leer el prefijo una vez** baja la mediana de Gemma 4 de 9,5 a 4,4 s. Cortar
+  en la barra, sin redactar la frase, la deja en 2 a 3 s.
+- **La gramática también mejoró**, de 22 a 27, con cinco arreglos que salieron
+  de aquí:
+  - «castel» es castillo;
+  - el plural italiano solo cambia o→i, a→e y e→i: «posto» buscaba correos;
+  - «andiamo in…» es ir;
+  - «don't stop» y «non fermarti» son seguir, no callar;
+  - «this stop» es la parada, no la orden de callar.
+- **Fallan 3**:
+  - «tell me about this stop» → otro lugar, en la gramática;
+  - «cosa c'è dentro il castello» → pregunta qué hacer, en la gramática;
+  - «no me cuentes más de la fuente, llévame al castillo» → contar en vez de
+    ir, en el modelo.
+- **Con contexto de 1024 tokens**, las peticiones en italiano no cabían junto al
+  prefijo: `FAILED_PRECONDITION: prefill work group size exceeds available state
+  entries`, y la respuesta salía vacía en milisegundos.
+
+En la app, Gemma 4:
+- se baja desde Ajustes («Entender frases complejas · Descargar 2,6 GB»), con
+  reanudación y comprobación de espacio;
+- corre en su propio proceso (`:llm`, `LanguageModelService`): si el sistema lo
+  mata por memoria o se cae el código nativo, la app y la narración siguen;
+- se espera un máximo de 7 s; si tarda más, vale lo que entendió la gramática.
+
 ## Límites
 
 - Ni un teléfono ni el emulador son el coche. Sirven para comparar los modelos

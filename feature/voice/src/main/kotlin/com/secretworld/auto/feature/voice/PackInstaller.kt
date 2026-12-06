@@ -74,6 +74,97 @@ internal class PackInstaller(private val context: Context) {
         }
     }
 
+    /**
+     * Baja un fichero tal cual —sin zip— y lo deja en `target/fileName`.
+     *
+     * Para lo muy grande: un corte a mitad no tira lo ya bajado. Lo descargado
+     * se guarda junto al destino, en `<target>.part`, y el siguiente intento
+     * pide solo lo que falta (`Range`). Antes de bajar nada se mira si cabe:
+     * llenar el disco del coche a mitad de una descarga es peor que no empezar.
+     */
+    fun installFile(
+        url: String,
+        expectedBytes: Long,
+        sha256: String,
+        target: File,
+        fileName: String,
+        onProgress: (VoiceInstaller.Progress) -> Unit,
+        onFraction: (Float) -> Unit = {},
+    ): Result<File> = runCatching {
+        target.parentFile?.mkdirs()
+        val part = File(target.parentFile, "${target.name}.part")
+        val missing = expectedBytes - part.length().coerceAtMost(expectedBytes)
+        val free = android.os.StatFs(target.parentFile!!.absolutePath).availableBytes
+        require(free >= missing + FREE_MARGIN_BYTES) {
+            "no cabe: faltan ${(missing + FREE_MARGIN_BYTES - free) / 1_000_000} MB libres"
+        }
+        downloadResuming(url, part, expectedBytes, onProgress) { onFraction((1 - VERIFY_SHARE) * it) }
+
+        onProgress(VoiceInstaller.Progress.Verifying)
+        val actual = sha256Of(part) { onFraction(1 - VERIFY_SHARE + VERIFY_SHARE * it) }
+        if (!actual.equals(sha256, ignoreCase = true)) {
+            // Un fichero que no cuadra no se reanuda: se empieza de cero.
+            part.delete()
+            error("checksum no coincide: esperado ${sha256.take(16)}, obtenido ${actual.take(16)}")
+        }
+        target.deleteRecursively()
+        target.mkdirs()
+        val file = File(target, fileName)
+        require(part.renameTo(file)) { "no se pudo mover a ${file.absolutePath}" }
+        Log.i(TAG, "${target.name} instalado en $file")
+        onProgress(VoiceInstaller.Progress.Done(target))
+        target
+    }.onFailure {
+        onProgress(VoiceInstaller.Progress.Failed(it.message ?: it.toString()))
+        Log.e(TAG, "fallo instalando ${target.name}", it)
+    }
+
+    private fun downloadResuming(
+        url: String,
+        part: File,
+        expectedBytes: Long,
+        onProgress: (VoiceInstaller.Progress) -> Unit,
+        onFraction: (Float) -> Unit,
+    ) {
+        if (part.length() == expectedBytes) return
+        if (part.length() > expectedBytes) part.delete()
+        val from = part.length()
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            if (from > 0) setRequestProperty("Range", "bytes=$from-")
+        }
+        try {
+            val code = connection.responseCode
+            // 206: sigue donde se quedó. 200: el servidor manda el fichero entero
+            // —no admite Range—, y se empieza de cero.
+            val append = code == HttpURLConnection.HTTP_PARTIAL
+            require(append || code == HttpURLConnection.HTTP_OK) { "HTTP $code al pedir $url" }
+            var read = if (append) from else 0L
+            var lastReported = read
+            connection.inputStream.use { input ->
+                java.io.FileOutputStream(part, append).buffered().use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        output.write(buffer, 0, n)
+                        read += n
+                        if (read - lastReported > expectedBytes / 200) {
+                            lastReported = read
+                            onProgress(VoiceInstaller.Progress.Downloading(read, expectedBytes))
+                            onFraction((read.toFloat() / expectedBytes).coerceAtMost(1f))
+                        }
+                    }
+                }
+            }
+            onProgress(VoiceInstaller.Progress.Downloading(read, expectedBytes))
+            require(read == expectedBytes) { "descarga incompleta: $read de $expectedBytes bytes" }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     /** Si existe un asset con ese nombre dentro del APK. */
     fun hasAsset(name: String): Boolean = runCatching {
         context.assets.open(name).close()
@@ -194,5 +285,7 @@ internal class PackInstaller(private val context: Context) {
         /** Lo que pesa cada fase en la barra: copiar del APK, comprobar y descomprimir. */
         const val COPY_SHARE = 0.35f
         const val VERIFY_SHARE = 0.15f
+        /** Lo que se deja libre además del fichero: el sistema y las demás apps también escriben. */
+        const val FREE_MARGIN_BYTES = 200_000_000L
     }
 }

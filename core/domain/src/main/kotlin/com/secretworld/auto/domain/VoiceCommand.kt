@@ -167,12 +167,16 @@ object VoiceGrammar {
         val words = normalise(heard).split(' ').filter { it.isNotBlank() }
         if (words.isEmpty()) return VoiceCommand.NotUnderstood(heard)
 
+        // «Don't stop», «non fermarti»: lo contrario de callar, aunque lleve "stop".
+        if (words.hasAny(KEEP_GOING)) return VoiceCommand.TellMeMore
+
         // Terminar la ruta va antes que callar: "stop navigation" lleva "stop".
         if (words.hasAny(END_ROUTE) || words.any(::endsRoute)) return VoiceCommand.EndRoute
         // Antes que callar: "next stop" o "prossima fermata" llevan "stop" o algo
         // que se le parece, y en un itinerario son pasar a la siguiente parada.
         if (words.hasAny(NEXT_STOP)) return VoiceCommand.Skip
-        if (words.hasAny(STOP)) return VoiceCommand.Stop
+        // «Tell me about this stop»: la parada del itinerario, no callar.
+        if (words.hasAny(STOP) && !words.hasAny(STOP_AS_NOUN)) return VoiceCommand.Stop
         // "Para" a secas es callar; con más palabras suele ser la preposición.
         if (words.size == 1 && words.first() in STOP_ALONE) return VoiceCommand.Stop
         // Antes que las búsquedas: "parla italiano" no es buscar comida italiana.
@@ -488,10 +492,15 @@ object VoiceGrammar {
         if (heard == key) return true
         if (heard == key + "s" || heard == key + "es" || key == heard + "s" || key == heard + "es") return true
         return heard.length >= 5 && key.length == heard.length &&
-            heard.dropLast(1) == key.dropLast(1) && heard.last() in VOWELS && key.last() in VOWELS
+            heard.dropLast(1) == key.dropLast(1) && setOf(heard.last(), key.last()) in ITALIAN_PLURALS
     }
 
-    private val VOWELS = setOf('a', 'e', 'i', 'o')
+    /**
+     * Los cambios de vocal del plural italiano: -o → -i, -a → -e, -e → -i. Solo
+     * esos: con cualquier vocal, "posto" (sitio) era "poste" (correos), y
+     * «dimmi di più su questo posto» buscaba una oficina de correos.
+     */
+    private val ITALIAN_PLURALS = setOf(setOf('o', 'i'), setOf('a', 'e'), setOf('e', 'i'))
 
     /**
      * Una categoría conocida en cualquier parte de la frase: "tengo hambre" →
@@ -681,6 +690,16 @@ object VoiceGrammar {
         // Pausar la historia es callar: se retoma pidiéndola otra vez.
         "pause", "hush", "pausa", "smetti di parlare", "basta parlare",
     )
+    /** Negar el callar es seguir. Ver también [Ambiguity], que no las toma por un cambio de idea. */
+    val KEEP_GOING = listOf(
+        "don't stop", "dont stop", "do not stop",
+        "no pares", "no te pares", "no te detengas", "no dejes de",
+        "non fermarti", "non ti fermare", "non smettere", "non smetti",
+    )
+
+    /** "Stop" como sustantivo: la parada, no la orden. */
+    private val STOP_AS_NOUN = listOf("this stop", "that stop", "the stop", "our stop", "first stop", "last stop")
+
     // "Calla" sola: en una frase se confunde con "calle".
     private val STOP_ALONE = setOf("para", "parar", "pare", "ferma", "stop", "calla")
     private val NEXT_STOP = listOf(
@@ -735,7 +754,7 @@ object VoiceGrammar {
         // "lleva mi" y "lleva me" son "llévame" partido por el reconocedor. Medido.
         "llévame", "llevame", "lleva mi", "lleva me", "llévanos", "llevanos", "lleva a", "vamos a", "vamos al", "vamos para", "vamos ahí", "vamos ahi", "vamos allí", "vamos alli", "vamos allá", "vamos alla", "cómo llego", "como llego", "ruta a", "ruta al", "ir a", "ir al", "navega",
         // "porta mi" es "portami" partido, igual que "lleva mi".
-        "portami", "porta mi", "portaci", "andiamo a", "andiamo al", "andiamo alla", "andiamo lì", "andiamo là", "andiamoci",
+        "portami", "porta mi", "portaci", "andiamo a", "andiamo al", "andiamo alla", "andiamo in", "andiamo lì", "andiamo là", "andiamoci",
         "come arrivo", "percorso per", "strada per", "vai a", "vai al", "naviga verso",
         // Cómo más se pide en italiano, y cómo lo parte el reconocedor.
         "porta me", "portame", "portarmi", "mi porti", "mi porta", "ci porti", "portaci a",

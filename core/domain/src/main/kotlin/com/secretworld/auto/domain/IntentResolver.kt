@@ -38,30 +38,80 @@ class GrammarIntentResolver(private val language: VoiceLanguage = VoiceLanguage.
 }
 
 /**
- * Primero la gramática; si no entiende, el modelo.
+ * Primero la gramática; el modelo, para lo que ella no entiende **o puede
+ * entender mal**.
  *
- * El orden importa y no es negociable: la gramática cuesta microsegundos y no se
- * equivoca en lo que sabe, así que lo que ya funciona hoy **no pasa por el
- * modelo** y no pierde velocidad. El modelo solo ve las frases que hasta ahora
- * acababan en "no te he entendido".
+ * La gramática cuesta microsegundos y lo normal —«para», «el segundo», «llévame
+ * al castillo»— lo entiende bien: eso **no pasa por el modelo** y no pierde
+ * velocidad. Pero busca palabras, y una negación o un cambio de idea la engañan:
+ * en «don't stop, tell me more» oye «stop». Esas frases ([Ambiguity]) y las que
+ * no entiende van al modelo. Si el modelo no contesta a tiempo o no lo ve claro,
+ * vale lo que dijo la gramática.
+ *
+ * Medido en el emulador de Pleos (spikes/llm-bench): la gramática sola, 22 de 38
+ * frases; Gemma 4 E2B solo, 29; cada uno acierta donde el otro falla.
  */
 class LayeredIntentResolver(
     private val grammar: IntentResolver,
     private val fallback: IntentResolver?,
+    /**
+     * Lo que se espera al modelo. Más, y el conductor le está hablando al
+     * vacío: en un Snapdragon 685 la espera llegó a 44 s.
+     */
+    private val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
 ) : IntentResolver {
 
     override suspend fun resolve(heard: String, candidates: List<Place>, memory: ConversationMemory): Resolution {
         val first = grammar.resolve(heard, candidates, memory)
-        if (first.command !is VoiceCommand.NotUnderstood || fallback == null) return first
-        // Sin esperar al modelo: si está ocupado —preparándose al arrancar,
-        // traduciendo— o es lento, "no te entendí" ya. En un Snapdragon 685
-        // la espera llegó a 44 s, con el conductor hablándole al vacío.
-        return withTimeoutOrNull(FALLBACK_TIMEOUT_MS) { fallback.resolve(heard, candidates, memory) } ?: first
+        val understood = first.command !is VoiceCommand.NotUnderstood
+        if (fallback == null || (understood && !Ambiguity.of(heard))) return first
+        val second = withTimeoutOrNull(timeoutMs) { fallback.resolve(heard, candidates, memory) }
+        // El modelo solo corrige si entendió algo: un "no sé" suyo no borra lo
+        // que la gramática sí entendió.
+        return second?.takeIf { it.command !is VoiceCommand.NotUnderstood } ?: first
     }
 
-    private companion object {
-        const val FALLBACK_TIMEOUT_MS = 4_000L
+    companion object {
+        const val DEFAULT_TIMEOUT_MS = 4_000L
     }
+}
+
+/**
+ * Frases en las que la gramática puede acertar una palabra y fallar la intención.
+ *
+ * Una negación o un cambio de idea dan la vuelta a lo que dicen las palabras:
+ * «forget the coffee, what's around here» no es buscar café, y «basta con le
+ * chiese, portami alla fontana» no es parar. La gramática no lo ve; el modelo, sí.
+ *
+ * Mira los tres idiomas a la vez: el reconocedor no siempre devuelve el idioma
+ * que se eligió. Una o dos palabras —«no», «no gracias»— son una respuesta, no
+ * un cambio de idea, y se quedan con la gramática.
+ */
+object Ambiguity {
+
+    fun of(heard: String): Boolean {
+        var text = heard.lowercase().replace('’', '\'')
+        if (text.split(WORDS).count { it.isNotBlank() } < MIN_WORDS) return false
+        // «Non fermarti, continua» niega el callar, no cambia de idea: lo
+        // entiende la gramática ([VoiceGrammar.KEEP_GOING]), y el modelo lo leía
+        // al revés.
+        VoiceGrammar.KEEP_GOING.forEach { text = text.replace(it, " ") }
+        return MARKERS.containsMatchIn(text)
+    }
+
+    private const val MIN_WORDS = 3
+    private val WORDS = Regex("[^\\p{L}']+")
+
+    private val MARKERS = Regex(
+        listOf(
+            // English
+            "don't", "dont", "do not", "not", "never", "no", "instead", "forget", "rather", "but", "enough with", "enough of", "never mind",
+            // Español
+            "nunca", "en vez", "en lugar", "olvida", "olvídate", "olvidate", "pero", "deja de", "basta de", "ya no", "mejor",
+            // Italiano
+            "non", "invece", "lascia stare", "lascia perdere", "dimentica", "ma", "basta con", "basta coi", "basta col", "smetti", "smettila", "piuttosto", "meglio",
+        ).joinToString("|", prefix = "(?<![\\p{L}'])(", postfix = ")(?![\\p{L}])") { Regex.escape(it) },
+    )
 }
 
 /**
@@ -87,8 +137,11 @@ interface LanguageModel {
      * @param singleLine si la respuesta es una línea y se corta en el primer
      *   salto —lo normal: elegir una herramienta—, o un texto entero, como una
      *   traducción.
+     * @param stopAt otro carácter en el que cortar, además del salto de línea.
+     *   Quien solo quiere la herramienta corta en la barra y no paga los tokens
+     *   de la frase que la sigue.
      */
-    suspend fun complete(prefix: String, request: String, singleLine: Boolean = true): String
+    suspend fun complete(prefix: String, request: String, singleLine: Boolean = true, stopAt: Char? = null): String
 }
 
 /**
@@ -110,6 +163,13 @@ class LlmIntentResolver(
     private val position: () -> Coordinates? = { null },
     private val language: VoiceLanguage = VoiceLanguage.ENGLISH,
     /**
+     * Si la frase que redacta el modelo se dice. Con `false` solo cuenta la
+     * herramienta, lo que se dice sale del [Phrasebook] y el modelo no la
+     * escribe: Gemma 4 contesta a veces en inglés a una frase en italiano, y
+     * cada palabra que no escribe es tiempo que no se espera.
+     */
+    private val speaks: Boolean = true,
+    /**
      * A quién contarle que el modelo falló. El dominio no tiene registro; sin
      * esto, un fallo del modelo es indistinguible de "no entendí" y nadie se
      * entera de que el modelo no llegó a hablar.
@@ -123,12 +183,15 @@ class LlmIntentResolver(
         // es el segundo. Después, lo cercano que no estuviera ya.
         val shortlist = (memory.listed + candidates).distinctBy { it.id }.take(MAX_CANDIDATES)
         val reply = try {
-            model.complete(IntentPrompt.PREFIX, IntentPrompt.request(heard, shortlist, memory, position(), language))
+            model.complete(IntentPrompt.PREFIX, IntentPrompt.request(heard, shortlist, memory, position(), language), stopAt = if (speaks) null else '|')
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             onFailure(e)
             return Resolution(VoiceCommand.NotUnderstood(heard))
         }
-        return IntentPrompt.parse(reply, heard, shortlist, memory.focus)
+        val resolution = IntentPrompt.parse(reply, heard, shortlist, memory.focus)
+        return if (speaks) resolution else resolution.copy(reply = null)
     }
 
     private companion object {
@@ -178,9 +241,9 @@ object IntentPrompt {
         |$FIND_PLACES QUERY — search places around the car to eat, drink, refuel, park, shop: "where can I eat", "a bar nearby", "shawarma", "gas station". QUERY is what to look for, one or two words, in the driver's language. Say you're looking.
         |$YES / $NO — the driver answers an offer ("sí", "vale", "no").
         |$SKIP — skip the current place.
-        |$STOP — stop talking ("enough", "quiet"). Say one word.
+        |$STOP — stop talking ("enough", "quiet", "no more for now"). Say one word.
         |$CLARIFY — you understood a request but not which place: ask which one.
-        |$NONE — the driver was not talking to the assistant. Say nothing.
+        |$NONE — the driver was not talking to the assistant: small talk, the weather, the traffic. Say nothing.
         |
         |Answer with ONE line: the tool, the number if needed, then " | " and what to say: one or two short sentences, under 25 words. Nothing else.
         |
@@ -203,6 +266,14 @@ object IntentPrompt {
         |$WHAT_IS_NEARBY | Qui vicino ci sono il Foro Romano, a 300 metri, e il Circo Massimo. Ti racconto uno dei due?
         |Driver: "which one is the old market"
         |$CLARIFY | I'm not sure which market you mean — the one near the Forum?
+        |Driver: "never mind the forum, what else is there"
+        |$WHAT_IS_NEARBY | There's Circus Maximus, 650 metres away, and the Basilica of St. Cecilia. Which one?
+        |Driver: "niente musei, portami al circo massimo"
+        |$TAKE_ME_THERE 2 | Ti porto al Circo Massimo, a 650 metri.
+        |Driver: "no no, sigue, que me interesa"
+        |$TELL_ME_MORE | Claro.
+        |Driver: "hai visto che traffico oggi"
+        |$NONE |
         |
     """.trimMargin()
 

@@ -34,7 +34,9 @@ import java.io.File
 class GemmaLanguageModel(
     private val context: Context,
     private val models: ModelStore,
-) : LanguageModel {
+) : OnDeviceLanguageModel {
+
+    override val name = "gemma 3 1b"
 
     @Volatile
     private var engine: LlmInference? = null
@@ -74,7 +76,7 @@ class GemmaLanguageModel(
      * Carga el modelo. Cuesta segundos y cerca de 1 GB de RAM; se llama una vez,
      * en segundo plano. Idempotente.
      */
-    suspend fun load(): Result<Unit> = withContext(Dispatchers.IO) {
+    override suspend fun load(): Result<Unit> = withContext(Dispatchers.IO) {
         if (engine != null) return@withContext Result.success(Unit)
         runCatching {
             val dir = requireNotNull(models.dirFor(ModelCatalog.LLM)) { "falta ${ModelCatalog.LLM.id}" }
@@ -100,7 +102,7 @@ class GemmaLanguageModel(
      * Deja el prefijo procesado antes de la primera orden. Medido en CPU: 3,8 s
      * que, sin esto, paga la primera frase del conductor.
      */
-    suspend fun warm(prefix: String) = withContext(Dispatchers.IO) {
+    override suspend fun warm(prefix: String): Unit = withContext(Dispatchers.IO) {
         val llm = engine ?: return@withContext
         lock.withLock {
             if (!canClone) return@withLock
@@ -140,7 +142,7 @@ class GemmaLanguageModel(
         LlmInference.createFromOptions(context, options)
     }
 
-    override suspend fun complete(prefix: String, request: String, singleLine: Boolean): String = withContext(Dispatchers.IO) {
+    override suspend fun complete(prefix: String, request: String, singleLine: Boolean, stopAt: Char?): String = withContext(Dispatchers.IO) {
         Log.d(TAG, "petición al LLM: ${request.lines().lastOrNull { it.isNotBlank() }}")
         val llm = engine ?: error("el LLM no está cargado")
         lock.withLock {
@@ -165,7 +167,7 @@ class GemmaLanguageModel(
 
                 try {
                     session.addQueryChunk(request)
-                    val reply = if (singleLine) firstLine(session) else session.generateResponse()
+                    val reply = if (singleLine) firstLine(session, stopAt) else session.generateResponse()
                     val totalMs = (System.nanoTime() - started) / 1_000_000
                     Log.i(TAG, "LLM: ${totalMs} ms (prefijo ${prefixMs} ms, ${if (canClone) "clonado" else "sin caché"}) → ${reply.trim().take(120)}")
                     reply
@@ -203,7 +205,7 @@ class GemmaLanguageModel(
      * Se espera a que el motor confirme el fin antes de soltar el candado:
      * cerrar la sesión con la generación aún viva es un cierre nativo.
      */
-    private suspend fun firstLine(session: LlmInferenceSession): String {
+    private suspend fun firstLine(session: LlmInferenceSession, stopAt: Char? = null): String {
         val text = StringBuilder()
         val line = CompletableDeferred<String>()
         val finished = CompletableDeferred<Unit>()
@@ -213,7 +215,7 @@ class GemmaLanguageModel(
             // El salto que cuenta es el que sigue al texto: si la respuesta empieza
             // con uno ("Reply:" y luego "\nsave"), cortar ahí la dejaba vacía.
             val begin = soFar.indexOfFirst { !it.isWhitespace() }
-            val cut = if (begin < 0) -1 else soFar.indexOf('\n', startIndex = begin)
+            val cut = if (begin < 0) -1 else soFar.indexOfAny(listOfNotNull('\n', stopAt).toCharArray(), startIndex = begin)
             if (cut >= 0 && !line.isCompleted) {
                 line.complete(soFar.substring(begin, cut))
                 runCatching { session.cancelGenerateResponseAsync() }
@@ -271,7 +273,7 @@ class GemmaLanguageModel(
      * cierre nativo (medido: SIGSEGV en `Prefill` al cambiar de idioma tres
      * veces seguidas). Se hace en segundo plano para no bloquear a quien llama.
      */
-    fun release() {
+    override fun release() {
         released = true
         CoroutineScope(Dispatchers.IO).launch {
             lock.withLock {

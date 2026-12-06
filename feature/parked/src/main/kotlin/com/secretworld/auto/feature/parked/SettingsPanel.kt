@@ -42,6 +42,19 @@ data class LanguageOption(val code: String, val label: String, val selected: Boo
 /** Un navegador que se puede elegir; [packageName] `null` es el de siempre. */
 data class NavigatorOption(val packageName: String?, val label: String, val selected: Boolean)
 
+/**
+ * El modelo que entiende las frases que la gramática no: se baja aparte, solo
+ * si se pide, porque son gigas.
+ */
+sealed interface Understanding {
+    /** No está. [failed]: el último intento no salió y se puede reintentar. */
+    data class Missing(val sizeGb: String, val failed: Boolean = false) : Understanding
+
+    data class Downloading(val percent: Int) : Understanding
+
+    data class Installed(val on: Boolean) : Understanding
+}
+
 @Composable
 fun SettingsPanel(
     languages: List<LanguageOption>,
@@ -70,6 +83,10 @@ fun SettingsPanel(
     /** Si avisa al pasar por delante de algo; `null`, no sale. */
     passingCues: Boolean? = null,
     onPassingCues: (Boolean) -> Unit = {},
+    /** El modelo para frases complejas; `null`, no sale. */
+    understanding: Understanding? = null,
+    onDownloadUnderstanding: () -> Unit = {},
+    onUnderstanding: (Boolean) -> Unit = {},
 ) {
     val d = CarTheme.dimens
     Column(
@@ -125,6 +142,30 @@ fun SettingsPanel(
             OptionGrid(
                 listOf(true to R.string.on, false to R.string.off).map { (on, name) ->
                     Option(stringResource(name), on == passingCues) { onPassingCues(on) }
+                },
+            )
+        }
+        // Entender lo que la gramática no: negaciones, cambios de idea. Se baja
+        // solo si se pide, y luego se puede apagar sin borrarlo.
+        if (understanding != null) {
+            Spacer(Modifier.height(d.spaceM))
+            SectionLabel(stringResource(R.string.understanding))
+            OptionGrid(
+                when (understanding) {
+                    is Understanding.Missing -> listOf(
+                        Option(
+                            stringResource(if (understanding.failed) R.string.understanding_retry else R.string.understanding_download, understanding.sizeGb),
+                            selected = false,
+                            onClick = onDownloadUnderstanding,
+                        ),
+                    )
+                    // Mientras baja no hay nada que tocar: el botón dice cuánto va.
+                    is Understanding.Downloading -> listOf(
+                        Option(stringResource(R.string.understanding_downloading, understanding.percent), selected = true) {},
+                    )
+                    is Understanding.Installed -> listOf(true to R.string.on, false to R.string.off).map { (on, name) ->
+                        Option(stringResource(name), on == understanding.on) { onUnderstanding(on) }
+                    }
                 },
             )
         }

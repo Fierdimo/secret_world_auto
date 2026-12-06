@@ -1,6 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application>
+        <!-- Gemma 4, en su propio proceso: si el sistema lo mata por memoria o
+             el código nativo se cae, la app sigue. Ver LanguageModelService. -->
+        <service
+            android:name="com.secretworld.auto.feature.voice.LanguageModelService"
+            android:exported="false"
+            android:process=":llm" />
+
         <!-- Banco de pruebas del spike 2. No forma parte del producto. -->
         <activity
             android:name="com.secretworld.auto.feature.voice.VoiceSpikeActivity"

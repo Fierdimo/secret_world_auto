@@ -14,7 +14,8 @@ internal object Landmarks {
     fun same(a: String, b: String): Boolean = a != b && GROUPS.any { a in it && b in it }
 
     private val GROUPS: List<Set<String>> = listOf(
-        setOf("castle", "castles", "castillo", "castillos", "castello", "castelli"),
+        // "Castel" es como lo escriben los nombres italianos: Castel Sant'Angelo.
+        setOf("castle", "castles", "castillo", "castillos", "castello", "castelli", "castel"),
         setOf("fort", "fortress", "fuerte", "fortaleza", "forte", "fortezza"),
         setOf("tower", "torre"),
         setOf("square", "plaza", "piazza", "plazoleta", "piazzetta"),

@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -25,12 +26,19 @@ class LlmIntentResolverTest {
     }
 
     /** Un modelo que contesta siempre lo mismo y apunta lo que se le pidió. */
-    private class Canned(private val reply: String, override val ready: Boolean = true) : LanguageModel {
+    private class Canned(
+        private val reply: String,
+        override val ready: Boolean = true,
+        private val delayMs: Long = 0,
+    ) : LanguageModel {
         val prefixes = mutableListOf<String>()
         val requests = mutableListOf<String>()
-        override suspend fun complete(prefix: String, request: String, singleLine: Boolean): String {
+        val stops = mutableListOf<Char?>()
+        override suspend fun complete(prefix: String, request: String, singleLine: Boolean, stopAt: Char?): String {
             prefixes += prefix
             requests += request
+            stops += stopAt
+            if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
             return reply
         }
     }
@@ -180,6 +188,54 @@ class LlmIntentResolverTest {
 
         assertEquals(VoiceCommand.WhatIsNearby, layered.resolve("anything worth a look", places, memory()).command)
         assertEquals(1, model.requests.size)
+    }
+
+    @Test
+    fun `una negacion o un cambio de idea pasan por el modelo aunque la gramatica entienda`() = runTest {
+        val model = Canned("what_is_nearby")
+        val layered = LayeredIntentResolver(GrammarIntentResolver(VoiceLanguage.ENGLISH), LlmIntentResolver(model))
+        // La gramática oye «coffee» y busca café; el modelo, que pregunta qué hay.
+        assertEquals(VoiceCommand.WhatIsNearby, layered.resolve("forget the coffee, what's around here", places, memory()).command)
+        assertEquals(1, model.requests.size)
+    }
+
+    @Test
+    fun `si el modelo no lo ve claro, vale lo que entendio la gramatica`() = runTest {
+        val layered = LayeredIntentResolver(GrammarIntentResolver(VoiceLanguage.ENGLISH), LlmIntentResolver(Canned("none |")))
+        assertEquals(VoiceCommand.Stop, layered.resolve("no, stop now please", places, memory()).command)
+    }
+
+    @Test
+    fun `si el modelo tarda, vale lo que entendio la gramatica`() = runTest {
+        val slow = Canned("tell_me_more", delayMs = 10_000)
+        val layered = LayeredIntentResolver(GrammarIntentResolver(VoiceLanguage.ENGLISH), LlmIntentResolver(slow), timeoutMs = 1_000)
+        assertEquals(VoiceCommand.Stop, layered.resolve("no, stop now please", places, memory()).command)
+    }
+
+    @Test
+    fun `sin frase propia el modelo corta en la barra y no se dice lo que escribio`() = runTest {
+        val model = Canned("what_is_nearby | Right around you there's the Forum.")
+        val resolution = LlmIntentResolver(model, speaks = false).resolve("anything worth a look", places, memory())
+        assertEquals(VoiceCommand.WhatIsNearby, resolution.command)
+        assertNull(resolution.reply)
+        assertEquals(listOf<Char?>('|'), model.stops)
+    }
+
+    @Test
+    fun `que frases pueden enganar a la gramatica`() {
+        listOf(
+            "forget the coffee, what's around here",
+            "basta con le chiese, portami alla fontana",
+            "non voglio mangiare, dimmi cosa c'è qui intorno",
+            "no me cuentes más de la fuente, llévame al castillo",
+            "olvídate del museo, ¿qué hay cerca?",
+        ).forEach { assertTrue(Ambiguity.of(it), it) }
+        listOf(
+            "no", "no gracias", "stop", "take me to the castle", "ho fame, dove posso mangiare una pizza",
+            "va bene basta così grazie", "llévame al castillo", "the second one please",
+            // «ma» y «no» dentro de otra palabra no cuentan.
+            "mamma mia che bello", "nothing else to say",
+        ).forEach { assertFalse(Ambiguity.of(it), it) }
     }
 
     @Test

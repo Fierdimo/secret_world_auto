@@ -24,6 +24,12 @@ data class ModelPack(
     /** Fichero que tiene que existir para dar el modelo por instalado. */
     val marker: String,
     val licence: String,
+    /**
+     * Si [url] es un zip que se descomprime, o el fichero mismo, que se guarda
+     * como [marker]. Un modelo de 2,6 GB no se empaqueta: se baja tal cual, y
+     * si la descarga se corta, sigue donde se quedó.
+     */
+    val archive: Boolean = true,
 )
 
 object ModelCatalog {
@@ -80,6 +86,25 @@ object ModelCatalog {
     )
 
     /**
+     * El modelo que entiende lo que la gramática no: Gemma 4 E2B instruct, para
+     * LiteRT-LM en CPU. Se baja **solo si el conductor lo pide** desde los
+     * ajustes: son 2,6 GB, y la gramática sola ya atiende lo normal.
+     *
+     * Directo de `litert-community` en Hugging Face, público y sin registro; el
+     * `sha256` es el que publica el propio repositorio. Medido en el emulador de
+     * Pleos: 29 de 38 frases frente a 22 de la gramática (spikes/llm-bench).
+     */
+    val LLM_GEMMA4 = ModelPack(
+        id = "llm-gemma4-e2b",
+        url = "https://huggingface.co/litert-community/gemma-4-E2B-it-litert-lm/resolve/main/gemma-4-E2B-it.litertlm",
+        bytes = 2588147712L,
+        sha256 = "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c",
+        marker = "model.litertlm",
+        licence = "Apache 2.0 (Gemma 4)",
+        archive = false,
+    )
+
+    /**
      * El mismo FastConformer en diez idiomas (be, de, en, es, fr, hr, it, pl,
      * ru, uk). Es el unico de la familia que entiende italiano: misma
      * arquitectura y configuracion que [ASR]. Lo empaqueta la demo
@@ -115,7 +140,8 @@ object ModelCatalog {
     fun asrFor(language: VoiceLanguage): ModelPack =
         if (language == VoiceLanguage.ITALIAN) ASR_EU else ASR
 
-    fun urlFor(pack: ModelPack): String = "$baseUrl/${pack.url}"
+    /** Una dirección completa va tal cual; una relativa, al CDN. */
+    fun urlFor(pack: ModelPack): String = if (pack.url.startsWith("https://")) pack.url else "$baseUrl/${pack.url}"
 }
 
 /**
@@ -162,6 +188,17 @@ class ModelStore(private val context: Context) {
             Log.w(TAG, reason)
             onProgress(VoiceInstaller.Progress.Failed(reason))
             return Result.failure(IllegalStateException(reason))
+        }
+        if (!pack.archive) {
+            return packs.installFile(
+                url = ModelCatalog.urlFor(pack),
+                expectedBytes = pack.bytes,
+                sha256 = sha,
+                target = installDir(pack),
+                fileName = pack.marker,
+                onProgress = onProgress,
+                onFraction = onFraction,
+            )
         }
         val bundled = bundledName(pack).takeIf { packs.hasAsset(it) }
         return packs.install(

@@ -28,6 +28,45 @@ class VoiceGrammarTest {
     }
 
     @Test
+    fun `negar el callar es seguir`() {
+        listOf("don't stop, tell me more", "non fermarti, continua", "no pares, sigue", "do not stop").forEach {
+            assertEquals(VoiceCommand.TellMeMore, VoiceGrammar.parse(it, places, focus = forum), "con «$it»")
+        }
+        // Y no es un cambio de idea que haya que pasarle al modelo.
+        assertTrue(!Ambiguity.of("non fermarti, continua"))
+        assertTrue(!Ambiguity.of("don't stop, tell me more"))
+    }
+
+    @Test
+    fun `la parada del itinerario no es la orden de callar`() {
+        assertTrue(VoiceGrammar.parse("tell me about this stop", places, focus = forum) !is VoiceCommand.Stop)
+        assertEquals(VoiceCommand.Stop, VoiceGrammar.parse("stop it now", places, focus = forum))
+    }
+
+    @Test
+    fun `el castillo es el castel de los nombres italianos`() {
+        val castel = place("4", "Castel Sant'Angelo")
+        val pantheon = place("5", "Pantheon")
+        assertEquals(VoiceCommand.TellMeAbout(castel), VoiceGrammar.parse("tell me something about that castle", listOf(pantheon, castel)))
+    }
+
+    @Test
+    fun `posto no es posta`() {
+        assertEquals(
+            VoiceCommand.TellMeMore,
+            VoiceGrammar.parse("dimmi di più su questo posto", places, focus = forum, language = VoiceLanguage.ITALIAN),
+        )
+        // El plural italiano de verdad sigue valiendo.
+        assertIs<VoiceCommand.FindPlaces>(VoiceGrammar.parse("ci sono ristoranti qui", places, language = VoiceLanguage.ITALIAN))
+    }
+
+    @Test
+    fun `andiamo in piazza es ir`() {
+        val navona = place("6", "Piazza Navona")
+        assertEquals(VoiceCommand.TakeMeThere(navona), VoiceGrammar.parse("andiamo in piazza", listOf(navona), language = VoiceLanguage.ITALIAN))
+    }
+
+    @Test
     fun `salta el lugar actual`() {
         listOf("skip", "not now", "skip this one").forEach {
             assertEquals(VoiceCommand.Skip, VoiceGrammar.parse(it, places), "con «$it»")
