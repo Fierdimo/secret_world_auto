@@ -89,6 +89,7 @@ import com.secretworld.auto.feature.voice.NoVoiceInput
 import com.secretworld.auto.feature.voice.VoiceTiming
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -748,6 +749,13 @@ class MainActivity : ComponentActivity() {
             language,
             speaker = if (speaksWithPleos(language)) PleosSpeaker(this, pleosCredentials) else null,
         )
+        // Llegar a una parada del itinerario, se navegue con quien se navegue. No
+        // en la pantalla: con Organic Maps o Google Maps delante, a pantalla
+        // completa, la app no se dibuja y un efecto de Compose no corría; la
+        // posición sí sigue llegando, y con ella la llegada.
+        lifecycleScope.launch {
+            combine(vehicle.state, tour) { _, _ -> }.collect { checkTourArrival(memory.listed) }
+        }
         // Lo que cuenta el navegador de Pleos de la ruta que le pedimos.
         if (pleosNavigation.available) {
             lifecycleScope.launch {
@@ -912,8 +920,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Llegar a una parada del itinerario, se navegue con quien se navegue:
-                // con Google Maps al lado, la posición es lo único que se sabe.
                 val currentTour by tour.collectAsState()
                 val late by lateReply.collectAsState()
                 LaunchedEffect(late) {
@@ -922,7 +928,6 @@ class MainActivity : ComponentActivity() {
                         lateReply.value = null
                     }
                 }
-                LaunchedEffect(vehicleState, currentTour) { checkTourArrival(upcoming) }
 
                 LaunchedEffect(Unit) { narration.ensureVoice() }
                 // Las frases fijas del asistente se sintetizan antes de que hagan
@@ -2409,6 +2414,14 @@ class MainActivity : ComponentActivity() {
     private fun setNavigator(packageName: String?) {
         navigators.choose(packageName)
         navigatorChoice.value = packageName
+        // Con otro navegador delante, la siguiente parada se ofrece en un aviso
+        // (ver openExternalNavigation). Se pide aquí, con calma: al empezar el
+        // itinerario el navegador se abría encima del diálogo y lo tapaba.
+        if (packageName != null && android.os.Build.VERSION.SDK_INT >= 33 &&
+            !isGranted(Manifest.permission.POST_NOTIFICATIONS)
+        ) {
+            askForPermissions.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS))
+        }
     }
 
     private fun setRadius(km: Int) {
@@ -2647,6 +2660,8 @@ class MainActivity : ComponentActivity() {
         // Lo dicho al pedir se aprende: la próxima vez no hace falta repetirlo.
         profiles.update { it.learn(proposal.request) }
         tour.value = Tour(proposal.stops)
+        // Con el navegador delante, la posición sigue llegando: si no, la llegada no se veía.
+        TripService.start(this)
         shownPlan.value = proposal
         saveTourZones(proposal.stops)
         tourMealAfter = proposal.mealAfter
@@ -2659,6 +2674,7 @@ class MainActivity : ComponentActivity() {
         moveOnJob?.cancel()
         moveOnOffered = false
         tour.value = null
+        TripService.stop(this)
         shownPlan.value = null
         leavePip()
         tourMealAfter = null
@@ -2721,6 +2737,7 @@ class MainActivity : ComponentActivity() {
         if (arrivedAt == stop.id) return
         val here = vehicle.state.value.position
         arrivedAt = stop.id
+        Log.i("SWItinerary", "llegada a ${stop.name} (parada ${current.index + 1} de ${current.stops.size})")
         profiles.update { it.visited(listOf(stop)) }
         val c = Phrasebook.Context(here, around, memory, language)
         if (catalogue.textFor(stop, language).isNullOrBlank()) {
@@ -2777,6 +2794,14 @@ class MainActivity : ComponentActivity() {
         val intent = candidates.firstOrNull { it.resolveActivity(packageManager) != null } ?: return false
         Log.i("SWNav", "al navegador ${intent.`package`}: ${intent.data}")
         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Detrás del navegador —se pasó a la siguiente parada al llegar—, Android
+        // no deja abrir otra app: lo bloquea sin error. Se avisa, y al tocar el
+        // aviso se abre el navegador con la ruta nueva.
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+            TripService.offerRoute(this, place.name, intent)
+            externalRouteOpen = true
+            return true
+        }
         // En la otra mitad de la pantalla, no encima de nosotros.
         if (isInMultiWindowMode) intent.addFlags(android.content.Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
         return runCatching { startActivity(intent) }.isSuccess.also { if (it) externalRouteOpen = true }
@@ -3342,6 +3367,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        TripService.stop(this)
         runCatching { unregisterReceiver(sayReceiver) }
         network.stop()
         super.onDestroy()

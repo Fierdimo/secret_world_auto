@@ -21,4 +21,8 @@
         <item quantity="other">%d tappe</item>
     </plurals>
     <string name="itinerary_draft">Il tuo itinerario</string>
+    <string name="trip_channel">Viaggio in corso</string>
+    <string name="trip_notification">Secret World segue il tuo itinerario</string>
+    <string name="next_stop_channel">Prossima tappa</string>
+    <string name="next_stop_notification">Prossima tappa: %1$s</string>
 </resources>

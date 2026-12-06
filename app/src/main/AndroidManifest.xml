@@ -7,6 +7,12 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Durante un itinerario, la posición con el navegador delante: ver TripService. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- Con otro navegador delante, la siguiente parada se ofrece en un aviso:
+         Android no deja abrirlo desde segundo plano. Ver TripService.offerRoute. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Capa propia de Pleos: ver docs/PLEOS-SDK-SURFACE.md -->
     <uses-permission android:name="pleos.car.permission.NAVI_ROUTE" />
@@ -60,6 +66,11 @@
         <uses-library
             android:name="android.car"
             android:required="false" />
+
+        <service
+            android:name=".TripService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- Declara la app como app de media para el sistema de automocion. -->
         <meta-data

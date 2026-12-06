@@ -24,4 +24,8 @@
         <item quantity="other">%d stops</item>
     </plurals>
     <string name="itinerary_draft">Your itinerary</string>
+    <string name="trip_channel">Trip in progress</string>
+    <string name="trip_notification">Secret World is following your itinerary</string>
+    <string name="next_stop_channel">Next stop</string>
+    <string name="next_stop_notification">Next stop: %1$s</string>
 </resources>

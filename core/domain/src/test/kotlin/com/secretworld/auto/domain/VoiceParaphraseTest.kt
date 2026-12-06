@@ -137,6 +137,12 @@ class VoiceParaphraseTest {
         check("sí a secas sigue siendo sí", parse(it, "sì") == VoiceCommand.Yes)
         check("cuéntame más sigue siendo más", parse(es, "cuéntame más", castle) == VoiceCommand.TellMeMore)
         check("pasar por un sitio no es saltar", parse(en, "pass by the castle") != VoiceCommand.Skip)
+        // En un itinerario, la parada siguiente lleva "stop" o "fermata": no es callar.
+        listOf(en to "next stop", en to "go to the next stop", en to "skip this stop", es to "siguiente parada",
+            es to "la próxima parada", it to "prossima fermata", it to "la prossima tappa", it to "vai alla prossima fermata",
+        ).forEach { (language, phrase) -> check("«$phrase» es pasar a la siguiente", parse(language, phrase) == VoiceCommand.Skip) }
+        check("hablar de esta parada no es saltarla", parse(en, "tell me about this stop", castle) != VoiceCommand.Skip)
+        check("callar sigue siendo callar", parse(en, "stop") == VoiceCommand.Stop && parse(it, "fermati") == VoiceCommand.Stop)
 
         if (failures.isNotEmpty()) fail(failures.joinToString("\n"))
     }

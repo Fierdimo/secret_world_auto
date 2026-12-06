@@ -169,6 +169,9 @@ object VoiceGrammar {
 
         // Terminar la ruta va antes que callar: "stop navigation" lleva "stop".
         if (words.hasAny(END_ROUTE) || words.any(::endsRoute)) return VoiceCommand.EndRoute
+        // Antes que callar: "next stop" o "prossima fermata" llevan "stop" o algo
+        // que se le parece, y en un itinerario son pasar a la siguiente parada.
+        if (words.hasAny(NEXT_STOP)) return VoiceCommand.Skip
         if (words.hasAny(STOP)) return VoiceCommand.Stop
         // "Para" a secas es callar; con más palabras suele ser la preposición.
         if (words.size == 1 && words.first() in STOP_ALONE) return VoiceCommand.Stop
@@ -680,6 +683,12 @@ object VoiceGrammar {
     )
     // "Calla" sola: en una frase se confunde con "calle".
     private val STOP_ALONE = setOf("para", "parar", "pare", "ferma", "stop", "calla")
+    private val NEXT_STOP = listOf(
+        "next stop", "skip this stop", "following stop",
+        "siguiente parada", "próxima parada", "proxima parada", "salta esta parada", "otra parada",
+        "prossima fermata", "salta questa fermata", "prossima tappa", "salta questa tappa",
+    )
+
     private val SKIP = listOf(
         "skip", "not now", "next one", "next place", "next stop", "later",
         "salta", "sáltalo", "saltalo", "siguiente", "ahora no", "pásalo", "pasalo",

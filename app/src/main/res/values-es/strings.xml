@@ -21,4 +21,8 @@
         <item quantity="other">%d paradas</item>
     </plurals>
     <string name="itinerary_draft">Tu itinerario</string>
+    <string name="trip_channel">Viaje en curso</string>
+    <string name="trip_notification">Secret World sigue tu itinerario</string>
+    <string name="next_stop_channel">Siguiente parada</string>
+    <string name="next_stop_notification">Siguiente parada: %1$s</string>
 </resources>
