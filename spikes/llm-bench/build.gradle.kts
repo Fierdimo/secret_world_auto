@@ -23,6 +23,9 @@ android {
         // del lado Kotlin. Firmado con la clave de depuracion para instalarlo sin mas.
         release {
             signingConfig = signingConfigs.getByName("debug")
+            // No depurable: con CheckJNI, que se activa al serlo, MediaPipe aborta
+            // por una referencia JNI que sin él pasa. Los modelos llegan por
+            // descarga (ver BenchActivity.fetch), no por run-as.
         }
     }
 }

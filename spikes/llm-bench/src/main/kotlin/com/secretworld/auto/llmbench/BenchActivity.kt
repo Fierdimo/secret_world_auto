@@ -9,7 +9,9 @@ import android.util.Log
 import android.view.WindowManager
 import android.widget.ScrollView
 import android.widget.TextView
+import com.secretworld.auto.domain.GrammarIntentResolver
 import com.secretworld.auto.domain.IntentPrompt
+import com.secretworld.auto.domain.IntentResolver
 import com.secretworld.auto.domain.LanguageModel
 import com.secretworld.auto.domain.LlmIntentResolver
 import com.secretworld.auto.feature.voice.GemmaLanguageModel
@@ -62,8 +64,17 @@ class BenchActivity : Activity() {
         line("=== $which · ${android.os.Build.MODEL} · Android ${android.os.Build.VERSION.RELEASE} ===")
         val pssBefore = pssMb()
 
+        // En el emulador de Pleos la app corre en el usuario 10 y adb no puede
+        // escribir en sus carpetas: el modelo se trae del ordenador, por
+        // `adb reverse`, directo a la carpeta interna.
+        intent.getStringExtra("fetch")?.let { url ->
+            val target = File(filesDir, intent.getStringExtra("to") ?: return fail("falta --es to"))
+            fetch(url, target).getOrElse { return fail("no se pudo traer $url: $it") }
+        }
+
         val started = System.nanoTime()
-        val (model, release) = when (which) {
+        // La gramática de la app, sin modelo: la referencia que hay que mejorar.
+        val (model, release) = if (which == "grammar") null to {} else when (which) {
             "gemma" -> {
                 val gemma = GemmaLanguageModel(applicationContext, ModelStore(applicationContext))
                 gemma.load().getOrElse { return fail("no cargó Gemma: $it (¿falta models/llm-gemma3-1b/model.task?)") }
@@ -73,8 +84,20 @@ class BenchActivity : Activity() {
                 line("prefijo preparado en ${ms(warm)} ms")
                 gemma to gemma::release
             }
+            "gemma4" -> {
+                val file = File(filesDir, "models/gemma4-e2b/model.litertlm")
+                // `--es cache none`: sin la caché de pesos en disco, que es casi
+                // otro modelo entero y no cabe en el emulador de Pleos.
+                val weightCache = if (intent.getStringExtra("cache") == "none") null else cacheDir
+                line("caché de pesos: ${weightCache?.absolutePath ?: "ninguna"}")
+                val gemma4 = LiteRtLanguageModel(file, weightCache)
+                gemma4.load().getOrElse { return fail("no cargó Gemma 4: $it") }
+                line("cargado en ${ms(started)} ms")
+                gemma4 to gemma4::release
+            }
             else -> {
-                val file = File(getExternalFilesDir("models"), "qwen3-0.6b/model.litertlm")
+                val file = File(filesDir, "models/qwen3-0.6b/model.litertlm").takeIf { it.isFile }
+                    ?: File(getExternalFilesDir("models"), "qwen3-0.6b/model.litertlm")
                 val qwen = LiteRtLanguageModel(file, cacheDir)
                 qwen.load().getOrElse { return fail("no cargó Qwen: $it") }
                 line("cargado en ${ms(started)} ms")
@@ -85,19 +108,26 @@ class BenchActivity : Activity() {
         line("")
 
         val rows = mutableListOf<String>()
+        var peak = pssMb()
         val results = BenchCases.ALL.map { case ->
-            val resolver = LlmIntentResolver(
-                model as LanguageModel,
-                position = { BenchCases.HERE },
-                language = case.language,
-                onFailure = { Log.e(TAG, "el modelo falló", it) },
-            )
+            val resolver: IntentResolver = if (model == null) {
+                GrammarIntentResolver(case.language)
+            } else {
+                LlmIntentResolver(
+                    model as LanguageModel,
+                    position = { BenchCases.HERE },
+                    language = case.language,
+                    onFailure = { Log.e(TAG, "el modelo falló", it) },
+                )
+            }
             val t = System.nanoTime()
             val resolution = resolver.resolve(case.heard, BenchCases.PLACES, case.memory())
             val elapsed = ms(t)
+            peak = maxOf(peak, pssMb())
+            val tricky = case in BenchCases.TRICKY
             val ok = case.expect.matches(resolution.command)
             val got = BenchCases.describe(resolution.command)
-            line("${if (ok) "OK  " else "MAL "} ${case.language.code} ${elapsed.toString().padStart(6)} ms  «${case.heard}»")
+            line("${if (ok) "OK  " else "MAL "}${if (tricky) "T" else " "} ${case.language.code} ${elapsed.toString().padStart(6)} ms  «${case.heard}»")
             line("        esperado ${case.expect.label} · obtenido $got")
             line("        dice: ${resolution.reply ?: "-"}")
             rows += listOf(which, case.language.code, ok, elapsed, case.heard, case.expect.label, got, resolution.reply.orEmpty())
@@ -111,7 +141,10 @@ class BenchActivity : Activity() {
             line("${language.code}: ${list.count { it.second }}/${list.size} aciertos")
         }
         val times = results.map { it.third }.sorted()
+        val (hard, easy) = results.partition { it.first in BenchCases.TRICKY }
+        line("frases normales: ${easy.count { it.second }}/${easy.size} · trampas: ${hard.count { it.second }}/${hard.size}")
         line("total: ${results.count { it.second }}/${results.size} aciertos")
+        line("memoria máxima: $peak MB")
         line("tiempo por orden: mediana ${times[times.size / 2]} ms, máx ${times.last()} ms, primera ${results.first().third} ms")
         line("memoria al final: ${pssMb()} MB")
 
@@ -120,6 +153,25 @@ class BenchActivity : Activity() {
         )
         release()
         line("BENCH DONE")
+    }
+
+    /** Descarga [url] en [target] si no está ya con el mismo tamaño. */
+    private suspend fun fetch(url: String, target: File): Result<Unit> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val connection = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+            val size = connection.contentLengthLong
+            if (target.isFile && target.length() == size) {
+                line("ya estaba: ${target.name} (${size / 1_048_576} MB)")
+                connection.disconnect()
+                return@runCatching
+            }
+            target.parentFile?.mkdirs()
+            target.delete()
+            val started = System.nanoTime()
+            connection.inputStream.use { input -> target.outputStream().use { input.copyTo(it, 1 shl 20) } }
+            check(size < 0 || target.length() == size) { "llegaron ${target.length()} de $size bytes" }
+            line("traído ${target.name}: ${target.length() / 1_048_576} MB en ${ms(started)} ms")
+        }
     }
 
     private fun fail(reason: String) {

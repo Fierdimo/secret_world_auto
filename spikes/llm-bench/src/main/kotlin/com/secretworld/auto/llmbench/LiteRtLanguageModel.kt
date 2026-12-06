@@ -32,7 +32,12 @@ import java.io.File
  */
 class LiteRtLanguageModel(
     private val model: File,
-    private val cacheDir: File,
+    /**
+     * Dónde deja XNNPack los pesos reempaquetados: un archivo casi del tamaño del
+     * modelo. `null` lo desactiva (":nocache") y los pesos se reempaquetan en
+     * memoria en cada carga: menos disco, más RAM y más tiempo de carga.
+     */
+    private val cacheDir: File?,
 ) : LanguageModel {
 
     @Volatile
@@ -53,7 +58,7 @@ class LiteRtLanguageModel(
             require(model.isFile) { "falta ${model.absolutePath}" }
             val started = System.nanoTime()
             // CPU, como Gemma en producción, para comparar lo mismo.
-            val built = Engine(EngineConfig(model.absolutePath, Backend.CPU(), maxNumTokens = MAX_TOKENS, cacheDir = cacheDir.absolutePath))
+            val built = Engine(EngineConfig(model.absolutePath, Backend.CPU(), maxNumTokens = MAX_TOKENS, cacheDir = cacheDir?.absolutePath ?: ":nocache"))
             built.initialize()
             Log.i(TAG, "LLM cargado en ${(System.nanoTime() - started) / 1_000_000} ms")
             engine = built

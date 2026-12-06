@@ -30,7 +30,13 @@ object BenchCases {
         val label: String
 
         data class Is(val command: VoiceCommand) : Expect {
-            override fun matches(command: VoiceCommand) = command == this.command
+            override fun matches(command: VoiceCommand): Boolean {
+                if (command == this.command) return true
+                // La gramática dice «llévame a X» buscando X por nombre: vale si X es el sitio.
+                val wanted = (this.command as? VoiceCommand.TakeMeThere)?.place ?: return false
+                val named = (command as? VoiceCommand.NavigateToNamed)?.name?.lowercase() ?: return false
+                return ALIASES[wanted.id].orEmpty().any { it in named }
+            }
             override val label get() = describe(command)
         }
 
@@ -56,11 +62,19 @@ object BenchCases {
         }
     }
 
+    /** Cómo se nombra cada sitio en una frase, en los tres idiomas. */
+    private val ALIASES = mapOf(
+        "castle" to listOf("castle", "castello", "castillo", "sant'angelo"),
+        "trevi" to listOf("fountain", "fontana", "fuente", "trevi"),
+        "navona" to listOf("piazza", "plaza", "square", "navona"),
+        "pantheon" to listOf("pantheon", "panteón", "panteon", "temple", "tempio", "templo"),
+    )
+
     private val IT = VoiceLanguage.ITALIAN
     private val EN = VoiceLanguage.ENGLISH
     private val ES = VoiceLanguage.SPANISH
 
-    val ALL: List<Case> = listOf(
+    val BASE: List<Case> = listOf(
         Case(IT, "raccontami qualcosa sulla fontana", Expect.Is(VoiceCommand.TellMeAbout(trevi))),
         Case(IT, "che cosa c'è da vedere qua intorno", Expect.Is(VoiceCommand.WhatIsNearby)),
         Case(IT, "portami al castello", Expect.Is(VoiceCommand.TakeMeThere(castle))),
@@ -87,6 +101,31 @@ object BenchCases {
         Case(ES, "dónde me puedo tomar una cerveza", Expect.AnySearch),
         Case(ES, "ya está, cállate", Expect.Is(VoiceCommand.Stop), focus = trevi),
         Case(ES, "el tercero", Expect.Is(VoiceCommand.TellMeAbout(castle)), listed = PLACES),
+    )
+
+    val ALL: List<Case> get() = BASE + TRICKY
+
+    /**
+     * Trampas para la gramática: palabras de una orden dentro de una frase que
+     * pide otra («stop» en «this stop», «para» como preposición, una negación
+     * delante). Es donde una lista de palabras se equivoca y un modelo debería
+     * acertar. Mismo juego de órdenes que el prompt.
+     */
+    val TRICKY: List<Case> = listOf(
+        Case(EN, "tell me about this stop", Expect.Is(VoiceCommand.TellMeMore), focus = castle),
+        Case(EN, "don't stop, tell me more", Expect.Is(VoiceCommand.TellMeMore), focus = trevi),
+        Case(EN, "no wait, take me to the castle instead", Expect.Is(VoiceCommand.TakeMeThere(castle)), focus = trevi),
+        Case(EN, "forget the coffee, what's around here", Expect.Is(VoiceCommand.WhatIsNearby)),
+        Case(EN, "what's that big castle over there", Expect.Is(VoiceCommand.TellMeAbout(castle))),
+        Case(EN, "no more stories for now please", Expect.Is(VoiceCommand.Stop), focus = navona),
+        Case(ES, "no me cuentes más de la fuente, llévame al castillo", Expect.Is(VoiceCommand.TakeMeThere(castle)), focus = trevi),
+        Case(ES, "para comer algo por aquí, dónde voy", Expect.AnySearch),
+        Case(ES, "qué es eso de la plaza", Expect.Is(VoiceCommand.TellMeAbout(navona))),
+        Case(ES, "sigue contando", Expect.Is(VoiceCommand.TellMeMore), focus = pantheon),
+        Case(IT, "non fermarti, continua", Expect.Is(VoiceCommand.TellMeMore), focus = pantheon),
+        Case(IT, "basta con le chiese, portami alla fontana", Expect.Is(VoiceCommand.TakeMeThere(trevi)), focus = pantheon),
+        Case(IT, "cosa c'è dentro il castello", Expect.Is(VoiceCommand.TellMeAbout(castle))),
+        Case(IT, "non voglio mangiare, dimmi cosa c'è qui intorno", Expect.Is(VoiceCommand.WhatIsNearby)),
     )
 
     /** "Ninguna orden" se escribe `none` y el resolvedor lo convierte en no entendido. */
