@@ -39,6 +39,9 @@ data class SettingAction(val label: String, val onClick: () -> Unit)
 /** Un idioma que se puede elegir, con su nombre en ese idioma. */
 data class LanguageOption(val code: String, val label: String, val selected: Boolean)
 
+/** Un navegador que se puede elegir; [packageName] `null` es el de siempre. */
+data class NavigatorOption(val packageName: String?, val label: String, val selected: Boolean)
+
 @Composable
 fun SettingsPanel(
     languages: List<LanguageOption>,
@@ -61,6 +64,9 @@ fun SettingsPanel(
     /** Si el tema es oscuro; `null`, no se puede elegir y no sale. */
     darkTheme: Boolean? = null,
     onDarkTheme: (Boolean) -> Unit = {},
+    /** A qué navegador van las rutas; vacío, no hay nada que elegir y no sale. */
+    navigators: List<NavigatorOption> = emptyList(),
+    onNavigator: (String?) -> Unit = {},
 ) {
     val d = CarTheme.dimens
     Column(
@@ -102,6 +108,12 @@ fun SettingsPanel(
                     Option(stringResource(name), dark == darkTheme) { onDarkTheme(dark) }
                 },
             )
+        }
+        // A qué navegador van las rutas: el de siempre u otro instalado.
+        if (navigators.isNotEmpty()) {
+            Spacer(Modifier.height(d.spaceM))
+            SectionLabel(stringResource(R.string.navigator))
+            OptionGrid(navigators.map { Option(it.label, it.selected) { onNavigator(it.packageName) } })
         }
         Spacer(Modifier.height(d.spaceM))
         if (voiceInstalled != null) {

@@ -30,6 +30,15 @@
         <!-- Los navegadores a los que se entregan las paradas del itinerario (SPEC RF-8.11). -->
         <package android:name="com.google.android.apps.maps" />
         <package android:name="com.waze" />
+        <!-- Cualquier otro navegador instalado, para elegirlo en los ajustes. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="geo" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="google.navigation" />
+        </intent>
         <!-- El navegador de Pleos y su servicio de navegación. -->
         <package android:name="ai.umos.maps.android.navigation.app" />
         <package android:name="com.autoever.navi" />

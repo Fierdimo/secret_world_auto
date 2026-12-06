@@ -24,6 +24,8 @@
     <string name="theme">Tema</string>
     <string name="theme_light">Claro</string>
     <string name="theme_dark">Oscuro</string>
+    <string name="navigator">Navegador</string>
+    <string name="navigator_default">Automático</string>
     <string name="radius_km">%1$d km</string>
     <string name="see_more">Ver más</string>
     <string name="see_less">Ver menos</string>

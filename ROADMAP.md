@@ -60,6 +60,11 @@ conteste.
       cuenta como llegar a la parada; si no encuentra ruta, la app lo dice.
       *Comprobado el aviso de ruta imposible desde Cartagena. Falta la llegada:
       el emulador no puede simular un trayecto.*
+- [x] **Navegador a elegir** *(2026‑12‑06)*: en los ajustes, Pleos (por
+      defecto, por NaviHelper, sin cambios) o cualquier otro instalado que abra
+      destinos (`geo:`, `google.navigation:`, Waze, Organic Maps). *Comprobado
+      en el emulador con Organic Maps y el mapa del Lacio: la ruta en coche
+      desde el Coliseo al Panteón sale hecha. Sirve para probar fuera de Corea.*
 - [x] **Voz italiana** *(2026‑11‑25)*: ya no se rompe con números que empiezan
       por cero.
 - [x] **Documentación** *(2026‑12‑03)*: [PLEOS-EMULATOR-V210](docs/PLEOS-EMULATOR-V210.md)

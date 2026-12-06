@@ -151,6 +151,7 @@ import com.secretworld.auto.feature.discover.VoiceStatus
 import com.secretworld.auto.feature.discover.VoiceUi
 import com.secretworld.auto.feature.parked.ItineraryPanel
 import com.secretworld.auto.feature.parked.LanguageOption
+import com.secretworld.auto.feature.parked.NavigatorOption
 import com.secretworld.auto.feature.parked.PlaceDetailPanel
 import com.secretworld.auto.feature.parked.SettingsPanel
 import com.secretworld.auto.feature.voice.GemmaLanguageModel
@@ -472,6 +473,13 @@ class MainActivity : ComponentActivity() {
     private var externalRouteOpen = false
     /** El navegador de Pleos, si este coche lo tiene. */
     private val pleosNavigation by lazy { PleosNavigation(applicationContext) }
+    /** Los navegadores instalados y el elegido en los ajustes. */
+    private val navigators by lazy { Navigators(applicationContext) }
+    /** El navegador elegido; `null`, el de siempre: el de Pleos si lo hay. */
+    private val navigatorChoice by lazy { MutableStateFlow(navigators.chosen()) }
+    /** Si la ruta se le pide al navegador de Pleos, por NaviHelper. */
+    private val usesPleosNavigation: Boolean
+        get() = pleosNavigation.available && navigatorChoice.value == null
 
     /** El último sitio pedido al navegador de Pleos, para decir cuál falló si no encuentra ruta. */
     private var pleosTarget: Place? = null
@@ -1650,6 +1658,8 @@ class MainActivity : ComponentActivity() {
                 onRadius = ::setRadius,
                 darkTheme = darkTheme(),
                 onDarkTheme = ::setDarkTheme,
+                navigators = navigatorOptions(navigatorChoice.collectAsState().value),
+                onNavigator = ::setNavigator,
                 onRemoveVoice = { },
                 onClose = { onPanel(Panel.Home) },
                 testingStatus = "${stringResource(if (mode == DrivingMode.PARKED) R.string.mode_parked else R.string.mode_driving)} · %.0f km/h"
@@ -1932,7 +1942,7 @@ class MainActivity : ComponentActivity() {
                 narration.stop()
                 if (tour.value != null) {
                     val floating = isInPictureInPictureMode
-                    if (externalRouteOpen && pleosNavigation.available) lifecycleScope.launch { pleosNavigation.cancel() }
+                    if (externalRouteOpen && usesPleosNavigation) lifecycleScope.launch { pleosNavigation.cancel() }
                     endTour()
                     endNavigation()
                     val reply = withNavigatorHint(Phrasebook.itineraryEnded(c), c, floating)
@@ -1944,7 +1954,7 @@ class MainActivity : ComponentActivity() {
                 // dice cómo.
                 if (externalRouteOpen) {
                     val floating = isInPictureInPictureMode
-                    if (pleosNavigation.available) lifecycleScope.launch { pleosNavigation.cancel() }
+                    if (usesPleosNavigation) lifecycleScope.launch { pleosNavigation.cancel() }
                     endNavigation()
                     leavePip()
                     val reply = withNavigatorHint(Phrasebook.routeEnded(c), c, floating)
@@ -2383,6 +2393,24 @@ class MainActivity : ComponentActivity() {
     }
 
     /** Otro radio de acción: se guarda, y la búsqueda a la vista se rehace con él. */
+    /**
+     * Las opciones de navegador de los ajustes: el de siempre —Pleos, si lo
+     * hay— y los instalados. Sin otro instalado, no hay nada que elegir.
+     */
+    @Composable
+    private fun navigatorOptions(chosen: String?): List<NavigatorOption> {
+        val apps = remember { navigators.installed() }
+        if (apps.isEmpty()) return emptyList()
+        val default = if (pleosNavigation.available) "Pleos" else stringResource(com.secretworld.auto.feature.parked.R.string.navigator_default)
+        return listOf(NavigatorOption(null, default, chosen == null)) +
+            apps.map { NavigatorOption(it.packageName, it.label, it.packageName == chosen) }
+    }
+
+    private fun setNavigator(packageName: String?) {
+        navigators.choose(packageName)
+        navigatorChoice.value = packageName
+    }
+
     private fun setRadius(km: Int) {
         settingsPrefs.edit().putInt(RADIUS_KEY, km).apply()
         homeRadiusKm.value = km
@@ -2732,17 +2760,22 @@ class MainActivity : ComponentActivity() {
      * pantalla completa queda delante, y Secret World sigue al volver.
      */
     private fun hasExternalNavigation(): Boolean =
-        pleosNavigation.available || listOf(GOOGLE_MAPS, WAZE).any { packageManager.getLaunchIntentForPackage(it) != null }
+        usesPleosNavigation || navigatorChoice.value != null ||
+            listOf(GOOGLE_MAPS, WAZE).any { packageManager.getLaunchIntentForPackage(it) != null }
 
     private fun openExternalNavigation(place: Place): Boolean {
         val (lat, lon) = place.position.latitude to place.position.longitude
-        val candidates = listOf(
+        // El elegido en los ajustes, y si no, Google Maps o Waze.
+        val chosen = navigatorChoice.value?.let { navigators.intentFor(it, place, vehicle.state.value.position) }
+        val candidates = listOfNotNull(
+            chosen,
             android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("google.navigation:q=$lat,$lon&mode=d"))
                 .setPackage(GOOGLE_MAPS),
             android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://waze.com/ul?ll=$lat,$lon&navigate=yes"))
                 .setPackage(WAZE),
         )
         val intent = candidates.firstOrNull { it.resolveActivity(packageManager) != null } ?: return false
+        Log.i("SWNav", "al navegador ${intent.`package`}: ${intent.data}")
         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
         // En la otra mitad de la pantalla, no encima de nosotros.
         if (isInMultiWindowMode) intent.addFlags(android.content.Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
@@ -2980,7 +3013,7 @@ class MainActivity : ComponentActivity() {
             // En Pleos, la ruta se le pide a su navegador y se le pone delante:
             // el escritorio lo lleva al hueco grande y a nosotros al pequeño, al
             // lado, sin ventana flotante.
-            if (pleosNavigation.available) {
+            if (usesPleosNavigation) {
                 externalRouteOpen = true
                 pleosTarget = place
                 endNavigation()
@@ -3284,7 +3317,7 @@ class MainActivity : ComponentActivity() {
         if (!externalRouteOpen) return reply
         externalRouteOpen = false
         // En Pleos la ruta se cancela desde aquí: no hay nada que cerrar a mano.
-        if (pleosNavigation.available) return reply
+        if (usesPleosNavigation) return reply
         return reply + " " + Phrasebook.closeNavigatorHint(c, floating)
     }
 
