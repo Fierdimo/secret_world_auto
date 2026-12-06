@@ -43,5 +43,22 @@ internal object Landmarks {
         setOf("viewpoint", "lookout", "mirador", "belvedere"),
         setOf("monument", "monumento"),
         setOf("statue", "estatua", "statua"),
+        // Los de una ciudad antigua: «coliseo», «circo máximo», «foro romano»
+        // no encontraban el Colosseum, el Circus Maximus ni el Roman Forum.
+        setOf("colosseum", "coliseum", "coliseo", "colosseo"),
+        setOf("circus", "circo"),
+        setOf("maximus", "maximo", "massimo"),
+        setOf("forum", "foro", "fori"),
+        setOf("roman", "romano", "romana", "romani", "romane"),
+        setOf("fountain", "fountains", "fuente", "fuentes", "fontana", "fontane"),
+        setOf("temple", "templo", "tempio"),
+        setOf("baths", "termas", "terme"),
+        setOf("arch", "arco"),
+        setOf("column", "columna", "colonna"),
+        setOf("stadium", "estadio", "stadio"),
+        setOf("catacombs", "catacumbas", "catacombe"),
+        setOf("steps", "escalinata", "scalinata"),
+        // "St." de los nombres ingleses es "san", "santa", "santo" o "sant'".
+        setOf("st", "saint", "san", "santa", "santo", "sant", "santi", "saints", "santos", "ss"),
     )
 }

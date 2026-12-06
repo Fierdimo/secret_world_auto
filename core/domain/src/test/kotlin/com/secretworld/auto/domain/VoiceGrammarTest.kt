@@ -72,6 +72,27 @@ class VoiceGrammarTest {
     }
 
     @Test
+    fun `los monumentos de roma se piden en cualquier idioma`() {
+        val colosseum = place("10", "Colosseum")
+        val circus = place("11", "Circus Maximus")
+        val forum = place("12", "Roman Forum")
+        val trevi = place("13", "Trevi Fountain")
+        val cecilia = place("14", "Basilica of St. Cecilia in Trastevere")
+        val steps = place("15", "Spanish Steps")
+        val rome = listOf(colosseum, circus, forum, trevi, cecilia, steps)
+        val es = VoiceLanguage.SPANISH
+        val it = VoiceLanguage.ITALIAN
+        assertEquals(VoiceCommand.TakeMeThere(colosseum), VoiceGrammar.parse("llévame al coliseo", rome, language = es))
+        assertEquals(VoiceCommand.TakeMeThere(colosseum), VoiceGrammar.parse("portami al colosseo", rome, language = it))
+        assertEquals(VoiceCommand.TakeMeThere(circus), VoiceGrammar.parse("llévame al circo máximo", rome, language = es))
+        assertEquals(VoiceCommand.TakeMeThere(circus), VoiceGrammar.parse("portami al circo massimo", rome, language = it))
+        assertEquals(VoiceCommand.TellMeAbout(forum), VoiceGrammar.parse("háblame del foro romano", rome, language = es))
+        assertEquals(VoiceCommand.TellMeAbout(trevi), VoiceGrammar.parse("raccontami della fontana di trevi", rome, language = it))
+        assertEquals(VoiceCommand.TellMeAbout(cecilia), VoiceGrammar.parse("cuéntame de santa cecilia", rome, language = es))
+        assertEquals(VoiceCommand.TakeMeThere(steps), VoiceGrammar.parse("portami alla scalinata", rome, language = it))
+    }
+
+    @Test
     fun `el castillo es el castel de los nombres italianos`() {
         val castel = place("4", "Castel Sant'Angelo")
         val pantheon = place("5", "Pantheon")

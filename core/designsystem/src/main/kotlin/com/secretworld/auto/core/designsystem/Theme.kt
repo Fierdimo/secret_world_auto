@@ -32,8 +32,10 @@ private val DarkColors = darkColorScheme(
 
 private val LightColors = lightColorScheme(
     // El ambar de la paleta oscura se ensucia al pasarlo a claro, asi que este
-    // tiene valor propio en vez de derivarse.
-    primary = Color(0xFFB07A12),
+    // tiene valor propio en vez de derivarse. Oscuro lo bastante para el 4,5:1
+    // que pide Pleos a texto e iconos: sobre el fondo, 5,3; blanco sobre él, 5,6;
+    // sobre surfaceVariant, 4,6. El anterior, B07A12, se quedaba en 3,6.
+    primary = Color(0xFF8B600E),
     onPrimary = Color.White,
     secondary = Color(0xFF2F6459),
     background = Color(0xFFFBFAF7),

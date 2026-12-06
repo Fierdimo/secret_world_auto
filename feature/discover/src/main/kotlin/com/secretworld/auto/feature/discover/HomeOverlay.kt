@@ -338,8 +338,11 @@ private fun Tab(glyph: Glyph, label: String, active: Boolean, onClick: () -> Uni
             .clip(RoundedCornerShape(4.dp))
             // Sin el recuadro gris del toque: la raya ya dice cuál está activa.
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .defaultMinSize(minWidth = TAB_TOUCH)
+            // Alto mínimo de Android Automotive para tocar: sin él, la pestaña
+            // medía lo que su icono y la raya, unos 76 px justos en Pleos.
+            .defaultMinSize(minWidth = TAB_TOUCH, minHeight = AUTOMOTIVE_MIN_TOUCH)
             .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // La activa, solo su nombre: el icono ya no hace falta para saber cuál es.
@@ -410,6 +413,8 @@ private val UNDERLINE: Dp @Composable @ReadOnlyComposable get() = CarTheme.metri
 private val TAB_LINE: Dp @Composable @ReadOnlyComposable get() = CarTheme.metrics.grown(22.dp)
 /** Lo que tarda en asentarse la pestaña: la búsqueda espera a que termine. */
 private const val TAB_RESIZE_MS = 380
+/** El objetivo táctil más pequeño que admiten las guías de Android Automotive. */
+private val AUTOMOTIVE_MIN_TOUCH = 76.dp
 /** Lo mínimo que se toca bien con el dedo; nada más, para que quepan. */
 private val TAB_TOUCH: Dp @Composable @ReadOnlyComposable get() = CarTheme.metrics.grown(36.dp)
 

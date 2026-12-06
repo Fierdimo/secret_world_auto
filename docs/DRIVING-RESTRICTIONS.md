@@ -79,9 +79,27 @@ build de pruebas: sin datos del coche, se aplican todas las restricciones.*
 **Fuera de la build de publicación**: los controles del simulador (Ajustes ›
 Testing) solo aparecen en las builds de pruebas.
 
+## Medidas
+
+Lo que la [guía de diseño de Pleos](https://document.pleos.ai/en/docs/connect/guide/docs-design/Introduction/intro)
+da con número, y cómo queda la app (medido en el emulador, a 160 dpi: 1 dp = 1 px):
+
+| Norma | Valor | En la app |
+|---|---|---|
+| Contraste de texto e iconos | ≥ 4,5:1 | Tema oscuro, de 7,8 a 16,9. Tema claro: el ámbar pasó de `B07A12` (3,6) a `8B600E` (5,3 sobre el fondo, 5,6 con texto blanco) |
+| Letra mínima | 12 sp | La más pequeña, `labelSmall`, son 18 sp antes de escalar; en Pleos la escala la sube |
+| Un párrafo | ≤ 3 líneas | La respuesta, 2 líneas; los subtítulos de la lista, 1 |
+| Un mensaje | ≤ 120 caracteres | Se corta en 2 líneas en pantalla; entero, se dice |
+| Entender de un vistazo | 1–2 s | Listas de 3 al conducir, un nombre y una distancia por fila |
+
+El tamaño de los botones está solo en imágenes, sin cifras. Se toma el de
+Android Automotive, **76 dp**. Medido: los botones redondos de la lista,
+100 px; los laterales, 145; «Empezar» y «Editar», 101; las filas, 170. Las
+pestañas de categoría quedaban justas, a unos 76, y llevan ahora ese mínimo
+fijo.
+
 ## Lo que falta
 
 - **Probarlo con el coche**: el emulador no deja simular la marcha (ver
   [PLEOS-EMULATOR-V210.md](PLEOS-EMULATOR-V210.md)). Con la marcha real se
   comprobará qué restricciones manda el sistema en cada región.
-- **Revisar los tamaños** contra la guía de diseño de Pleos (botones y espacios).
