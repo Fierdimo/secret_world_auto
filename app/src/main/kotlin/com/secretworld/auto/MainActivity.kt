@@ -250,6 +250,15 @@ class MainActivity : ComponentActivity() {
     private var lunchOffered = false
     /** Se cumplió el tiempo en la parada y se propuso seguir; un "sí" sigue. */
     private var moveOnOffered = false
+
+    // Avisos al pasar por delante de algo: ver checkPassingBy.
+    private val passingBy = com.secretworld.auto.domain.PassingBy()
+    private var passingOffered: Place? = null
+    private var lastPassingAt = 0L
+    private val passingCued = mutableSetOf<String>()
+    private var passingPlaces: List<Place> = emptyList()
+    private var passingPlacesKey: String? = null
+    private var passingFetch: kotlinx.coroutines.Job? = null
     private var moveOnJob: kotlinx.coroutines.Job? = null
     private var planJob: kotlinx.coroutines.Job? = null
     /** El itinerario que se enseña: propuesto, o el que está en curso. */
@@ -657,6 +666,15 @@ class MainActivity : ComponentActivity() {
      */
     private val sayReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: android.content.Intent) {
+            // Conducir en el emulador, que no deja simular la marcha (ver
+            // docs/PLEOS-EMULATOR-V210.md): el coche simulado, donde se diga.
+            // `--es drive "lat,lon,rumbo,m/s"`
+            intent.getStringExtra("drive")?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }
+                ?.takeIf { it.size == 4 }
+                ?.let { (lat, lon, heading, speed) ->
+                    simulated.moveTo(Coordinates(lat, lon), heading, speed)
+                    source.value = simulated
+                }
             val text = intent.getStringExtra("say") ?: return
             if (::voiceInput.isInitialized) voiceInput.inject(text)
         }
@@ -756,6 +774,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             combine(vehicle.state, tour) { _, _ -> }.collect { checkTourArrival(memory.listed) }
         }
+        // Lo que se ve al pasar, también con el navegador delante.
+        lifecycleScope.launch { vehicle.state.collect(::checkPassingBy) }
         // Lo que cuenta el navegador de Pleos de la ruta que le pedimos.
         if (pleosNavigation.available) {
             lifecycleScope.launch {
@@ -1813,6 +1833,15 @@ class MainActivity : ComponentActivity() {
                     memory.focusOn(place)
                     return intro
                 }
+                // Un aviso al pasar se contesta en seguida: más tarde, el sí es otra cosa.
+                passingOffered?.takeIf { android.os.SystemClock.elapsedRealtime() - lastPassingAt < PASSING_ANSWER_MS }?.let { place ->
+                    passingOffered = null
+                    val intro = if (narration.needsTranslation(place)) Phrasebook.translating(c, place) else Phrasebook.playing(c, place)
+                    narration.say(intro) { narration.listen(place) }
+                    memory.focusOn(place)
+                    return intro
+                }
+                passingOffered = null
                 storyOffered?.let { stop ->
                     storyOffered = null
                     val intro = if (narration.needsTranslation(stop)) Phrasebook.translating(c, stop) else Phrasebook.playing(c, stop)
@@ -1855,6 +1884,7 @@ class MainActivity : ComponentActivity() {
             VoiceCommand.No -> {
                 offered = null
                 translationOffered = null
+                passingOffered = null
                 // No a seguir: sin prisa, se queda.
                 if (moveOnOffered) {
                     moveOnOffered = false
@@ -2752,6 +2782,42 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
+     * Al pasar por delante de algo con historia, un aviso corto —de qué lado,
+     * qué es y una frase— y la pregunta. La historia entera solo con un sí.
+     *
+     * Nunca encima de otra cosa: ni hablando, ni con una pregunta pendiente, ni
+     * más de uno cada [PASSING_GAP_MS]. Los sitios se piden aquí y no a la
+     * pantalla: con el navegador delante la app no se dibuja.
+     */
+    private fun checkPassingBy(state: com.secretworld.auto.domain.VehicleState) {
+        if (!::catalogue.isInitialized || !::narration.isInitialized) return
+        val key = "%.2f,%.2f".format(java.util.Locale.ROOT, state.position.latitude, state.position.longitude)
+        if (key != passingPlacesKey && passingFetch?.isActive != true) {
+            passingPlacesKey = key
+            passingFetch = lifecycleScope.launch {
+                passingPlaces = catalogue.nearby(state.position, language = language).places.filterNot(PlaceKinds::isCityGuide)
+            }
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastPassingAt < PASSING_GAP_MS) return
+        if (narration.silent.value || narration.state.value !is NarrationController.State.Idle) return
+        if (storyOffered != null || moveOnOffered || lunchOffered || offered != null || translationOffered != null) return
+        // La parada del itinerario ya se ofrece al llegar.
+        val stop = tour.value?.current?.id
+        val cue = passingBy.next(state, passingPlaces.filter { it.id != stop }, passingCued) ?: return
+        passingCued += cue.place.id
+        val text = catalogue.textFor(cue.place, language)
+        if (text.isNullOrBlank()) return
+        lastPassingAt = now
+        passingOffered = cue.place
+        memory.focusOn(cue.place)
+        val c = Phrasebook.Context(state.position, memory.listed, memory, language)
+        val reply = Phrasebook.passingBy(c, cue.place, cue.side, com.secretworld.auto.domain.PassingBy.teaser(text))
+        Log.i("SWPassing", "${cue.side} ${cue.place.name}, a ${cue.secondsToPass.toInt()} s: $reply")
+        narration.say(reply) { voiceInput.listenForAnswer() }
+    }
+
+    /**
      * Cuando se cumple el tiempo previsto en la parada, se **propone** seguir y
      * se espera el sí. Si el conductor ya pasó a la siguiente, no se dice nada.
      */
@@ -3411,6 +3477,10 @@ class MainActivity : ComponentActivity() {
         const val REROUTE_EVERY_MS = 15_000L
         /** A esta distancia de una parada del itinerario se está en ella. */
         const val ARRIVAL_METERS = 150.0
+        /** Entre un aviso al pasar y el siguiente, como poco. */
+        const val PASSING_GAP_MS = 45_000L
+        /** Cuánto vale un sí después de un aviso al pasar. */
+        const val PASSING_ANSWER_MS = 30_000L
         /** La ventana flotante, algo más alta que ancha: núcleo, subtítulo y parada. */
         const val PIP_WIDTH = 4
         const val PIP_HEIGHT = 5

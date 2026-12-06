@@ -45,6 +45,11 @@ class SimulatedVehicleSource(
         )
     }
 
+    /** Pone el coche en un punto, con rumbo y velocidad: para probar en el emulador. */
+    fun moveTo(position: Coordinates, headingDegrees: Double, speedMetersPerSecond: Double) {
+        _state.value = VehicleState(position, headingDegrees, speedMetersPerSecond, parked = speedMetersPerSecond < 0.8)
+    }
+
     fun park() {
         _state.value = _state.value.copy(speedMetersPerSecond = 0.0, parked = true)
     }

@@ -204,6 +204,12 @@ fun BoxScope.HomeOverlay(
             val at = places.indexOfFirst { it.id == selected?.id }
             if (at >= 0) list.animateScrollToItem(at + if (touring) 1 else 0)
         }
+        // Al cambiar lo más cercano —el coche se ha movido—, arriba: la lista
+        // conservaba el desplazamiento y lo de al lado quedaba fuera de la vista,
+        // como si siguiera mostrando lo de antes.
+        LaunchedEffect(places.firstOrNull()?.id) {
+            if (selected == null && places.isNotEmpty()) list.scrollToItem(0)
+        }
         if (places.isEmpty() && !searching) {
             Text(
                 text = stringResource(R.string.nothing_within, radiusKm),

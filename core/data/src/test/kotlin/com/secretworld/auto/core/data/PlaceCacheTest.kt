@@ -44,4 +44,38 @@ class PlaceCacheTest {
         assertTrue(cache.around(near, "q:restaurant", VoiceLanguage.ITALIAN, offline).isEmpty())
         assertTrue(cache.around(near, "catalogue", VoiceLanguage.ENGLISH, offline).isEmpty())
     }
+
+    @Test
+    fun `con red, en la misma celda pero lejos de donde se pidio, se vuelve a pedir`() = runTest {
+        // Velian Hill y Via del Corso caen en la misma celda, a 1,6 km.
+        val velia = Coordinates(41.8911, 12.4892)
+        val corso = Coordinates(41.9040, 12.4800)
+        val column = Place("colonna", "Colonna di Marco Aurelio", corso, 60, setOf(VoiceLanguage.ITALIAN))
+        cache.around(velia, "catalogue", VoiceLanguage.ITALIAN) { listOf(sight) }
+        assertEquals(listOf(column), cache.around(corso, "catalogue", VoiceLanguage.ITALIAN) { listOf(column) })
+        // Y sin red, lo guardado: lo último pedido en la celda.
+        assertEquals(listOf(column), cache.around(corso, "catalogue", VoiceLanguage.ITALIAN, offline))
+    }
+
+    @Test
+    fun `cerca de donde se pidio, no se vuelve a pedir`() = runTest {
+        cache.around(colosseum, "catalogue", VoiceLanguage.ITALIAN) { listOf(sight) }
+        var asked = false
+        val result = cache.around(Coordinates(41.8920, 12.4930), "catalogue", VoiceLanguage.ITALIAN) { asked = true; emptyList() }
+        assertEquals(listOf(sight), result)
+        assertEquals(false, asked)
+    }
+
+    @Test
+    fun `lo guardado sin el punto de partida se vuelve a pedir con red, y sin red sirve`() = runTest {
+        val dir = Files.createTempDirectory("old").toFile()
+        val old = PlaceCache(dir)
+        // El formato de antes: la lista sola.
+        java.io.File(dir, "places/2095_625_it_catalogue.json").writeText(
+            """[{"id":"colosseo","name":"Colosseo","lat":41.8902,"lon":12.4922,"narrationSeconds":60,"languages":["it"]}]""",
+        )
+        assertEquals(listOf(sight), old.around(colosseum, "catalogue", VoiceLanguage.ITALIAN, offline))
+        val fresh = sight.copy(id = "nuevo")
+        assertEquals(listOf(fresh), old.around(colosseum, "catalogue", VoiceLanguage.ITALIAN) { listOf(fresh) })
+    }
 }

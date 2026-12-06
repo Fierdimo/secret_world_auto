@@ -666,6 +666,38 @@ object Phrasebook {
     }
 
     /**
+     * Al pasar por delante de algo: de qué lado, qué es y una frase, y la
+     * pregunta. Corto a propósito: termina cuando el sitio está a la vista. La
+     * historia entera, solo si se pide.
+     *
+     * Si la frase ya empieza por el nombre —la primera de la Wikipedia casi
+     * siempre—, el nombre no se dice dos veces.
+     */
+    fun passingBy(c: Context, place: Place, side: PassingBy.Side, teaser: String?): String {
+        val name = shortName(place)
+        val where = when (side) {
+            PassingBy.Side.LEFT -> c.say(en = "On your left", es = "A tu izquierda", it = "Alla tua sinistra")
+            PassingBy.Side.RIGHT -> c.say(en = "On your right", es = "A tu derecha", it = "Alla tua destra")
+            PassingBy.Side.AHEAD -> c.say(en = "Just ahead", es = "Justo delante", it = "Proprio davanti")
+        }
+        val namesIt = teaser != null && teaser.take(name.length + 12).contains(name, ignoreCase = true)
+        val what = when {
+            teaser == null -> "$where: $name."
+            namesIt -> "$where: $teaser"
+            else -> "$where: $name. $teaser"
+        }
+        val ask = pick(
+            c,
+            c.say(
+                en = listOf("Want to hear more?", "Shall I tell you more?"),
+                es = listOf("¿Te cuento más?", "¿Quieres saber más?"),
+                it = listOf("Vuoi saperne di più?", "Ti racconto di più?"),
+            ),
+        )
+        return "$what $ask"
+    }
+
+    /**
      * Al llegar a una parada se **ofrece** la narración y se espera el sí
      * (SPEC §2.4): no se narra sin pedirlo.
      */

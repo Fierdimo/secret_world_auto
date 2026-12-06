@@ -40,14 +40,19 @@ class PlaceCache(root: File) {
     ): List<Place> {
         val file = File(dir, "${cell(position)}_${language.code}_${key.slug()}.json")
         val stored = read(file)
-        if (stored != null && System.currentTimeMillis() - file.lastModified() < FRESH_MS) return stored
+        // Reciente y pedido desde cerca. La celda mide 2 km: lo pedido en una
+        // esquina —junto al Coliseo— no es lo que hay en la otra —en Via del
+        // Corso—, y servirlo una semana dejaba la lista clavada en otro sitio.
+        val fresh = System.currentTimeMillis() - file.lastModified() < FRESH_MS
+        val near = stored?.from?.let { position.distanceTo(it) <= SAME_SPOT_M } == true
+        if (stored != null && fresh && near) return stored.places
 
-        val fresh = runCatching { fetch() }.getOrDefault(emptyList())
-        if (fresh.isNotEmpty()) {
-            write(file, fresh)
-            return fresh
+        val fetched = runCatching { fetch() }.getOrDefault(emptyList())
+        if (fetched.isNotEmpty()) {
+            write(file, fetched, position)
+            return fetched
         }
-        return stored ?: nearest(position, key, language)
+        return stored?.places ?: nearest(position, key, language)
     }
 
     /**
@@ -68,7 +73,7 @@ class PlaceCache(root: File) {
                 if (away > NEIGHBOUR_CELLS) null else away to file
             }
             .sortedBy { it.first }
-            .firstNotNullOfOrNull { (_, file) -> read(file)?.takeIf { it.isNotEmpty() } }
+            .firstNotNullOfOrNull { (_, file) -> read(file)?.places?.takeIf { it.isNotEmpty() } }
             ?: emptyList()
     }
 
@@ -89,14 +94,25 @@ class PlaceCache(root: File) {
             delegate.findByName(name, near, within)
     }
 
-    private fun read(file: File): List<Place>? = runCatching {
+    /** Lo guardado y desde dónde se pidió. Lo de antes no lo decía: se vuelve a pedir en cuanto hay red. */
+    private class Stored(val places: List<Place>, val from: Coordinates?)
+
+    private fun read(file: File): Stored? = runCatching {
         if (!file.isFile) return null
-        json.decodeFromString(ListSerializer(StoredPlace.serializer()), file.readText()).map { it.toPlace() }
+        val text = file.readText()
+        runCatching { json.decodeFromString(StoredQuery.serializer(), text) }
+            .map { Stored(it.places.map(StoredPlace::toPlace), Coordinates(it.lat, it.lon)) }
+            .getOrElse { Stored(json.decodeFromString(ListSerializer(StoredPlace.serializer()), text).map { it.toPlace() }, null) }
     }.getOrNull()
 
-    private fun write(file: File, places: List<Place>) {
-        runCatching { file.writeText(json.encodeToString(ListSerializer(StoredPlace.serializer()), places.map { StoredPlace.of(it) })) }
+    private fun write(file: File, places: List<Place>, from: Coordinates) {
+        runCatching {
+            file.writeText(json.encodeToString(StoredQuery.serializer(), StoredQuery(from.latitude, from.longitude, places.map { StoredPlace.of(it) })))
+        }
     }
+
+    @Serializable
+    private data class StoredQuery(val lat: Double, val lon: Double, val places: List<StoredPlace>)
 
     /** Celda de ~2 km: dos decimales de grado son ~1,1 km; se redondea a 0,02. */
     private fun cell(position: Coordinates): String {
@@ -164,5 +180,7 @@ class PlaceCache(root: File) {
         const val NEIGHBOUR_CELLS = 3
         /** Una semana: los sitios no se mueven, los restaurantes a veces cierran. */
         const val FRESH_MS = 7L * 24 * 3600 * 1000
+        /** Hasta aquí lo pedido sirve como si se pidiera desde donde se está. */
+        const val SAME_SPOT_M = 500.0
     }
 }
