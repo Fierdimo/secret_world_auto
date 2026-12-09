@@ -142,6 +142,16 @@ class ItineraryDesignerTest {
     }
 
     @Test
+    fun `una ficha que se llama como la ciudad en otro idioma no es una parada`() {
+        fun named(name: String) = place("11", name, 0.0, 0.0).copy(city = "Roma")
+        assertTrue(PlaceKinds.isCityGuide(named("Rome")))
+        assertTrue(PlaceKinds.isCityGuide(named("Rome| The oldest Bridge in the world")))
+        assertTrue(!PlaceKinds.isCityGuide(named("Rome and the Capitoline Museums")))
+        assertTrue(!PlaceKinds.isCityGuide(named("Roman Forum")))
+        assertTrue(!PlaceKinds.isCityGuide(named("Colosseum")))
+    }
+
+    @Test
     fun `nombrar castillos trae el castillo`() {
         val request = requireNotNull(ItineraryRequests.parse("un itinerario esta tarde, me gustan los castillos"))
         assertEquals(setOf("castill"), request.mentions)

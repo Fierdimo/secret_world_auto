@@ -24,47 +24,6 @@ determinista y corte en la primera línea.
 **No es parte del producto.** Si Qwen gana, la integración se hace en
 `:feature:voice` aparte.
 
-## Uso
-
-Con un móvil Android conectado por USB y la depuración activada:
-
-```bash
-spikes/llm-bench/run.sh            # los dos modelos, uno detrás de otro
-spikes/llm-bench/run.sh qwen       # solo uno
-```
-
-El script compila el APK si hace falta, lo instala y descarga Qwen si no está en
-`dist/models/` (verifica su sha256). Saca Gemma del zip de la demo y copia cada
-modelo al teléfono solo si no está ya. Después ejecuta cada modelo en un proceso
-nuevo y deja en [results/](results/) el log y un TSV por modelo.
-
-### En el emulador de Pleos
-
-`run.sh` no sirve aquí: la app corre en el usuario 10, adb no puede escribir
-en sus carpetas y la imagen no tiene root. El banco descarga el modelo del Mac
-a su carpeta interna:
-
-```bash
-# En el Mac, con los modelos en una carpeta
-python3 -m http.server 8765
-adb reverse tcp:8765 tcp:8765
-adb shell am start --user 10 -S -n com.secretworld.auto.llmbench/.BenchActivity \
-  --es model gemma4 --es cache none \
-  --es fetch http://localhost:8765/gemma4.litertlm --es to models/gemma4-e2b/model.litertlm
-adb logcat -s SWLlmBench -v raw      # hasta "BENCH DONE"
-```
-
-- `--es model`: `grammar` (sin modelo), `gemma`, `gemma4` o `qwen`.
-- Con `--es fetch`, si el archivo ya está y tiene el mismo tamaño, no se
-  descarga otra vez.
-- `--es cache none` desactiva la caché de pesos de XNNPack, que va en disco.
-  Esa caché no cabe junto a Gemma 4 en los 5,8 GB de `/data`. Sin ella los pesos
-  se reempaquetan en memoria en cada carga: más RAM y más tiempo de carga.
-- En un Mac con Apple Silicon, el AVD necesita
-  `kernel.parameters = arm64.nosve arm64.nosme` en su `config.ini`. Sin eso el
-  sistema invitado anuncia SVE y SME, que el hipervisor no ejecuta, y LiteRT
-  muere con SIGILL en la primera respuesta.
-
 ## Qué mide
 
 [38 frases](src/main/kotlin/com/secretworld/auto/llmbench/BenchCases.kt), cada

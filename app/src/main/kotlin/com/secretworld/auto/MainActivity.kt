@@ -968,6 +968,15 @@ class MainActivity : ComponentActivity() {
                     catalogueResult?.takeIf { it.source != CatalogueRepository.Source.FALLBACK }
                         ?.let { saveZone(vehicleState.position, it.places) }
                 }
+                // Lo de alrededor se reordena cada [NEAR_REFRESH_METERS], no por
+                // casillas: con la rejilla, el coche podía recorrer casi un kilómetro
+                // con la lista de donde salió. El catálogo ya se pide por zona, así
+                // que esto no gasta red.
+                var nearAnchor by remember { mutableStateOf(vehicleState.position) }
+                LaunchedEffect(vehicleState.position) {
+                    if (vehicleState.position.distanceTo(nearAnchor) > NEAR_REFRESH_METERS) nearAnchor = vehicleState.position
+                }
+                val nearKey = "$positionKey|${nearAnchor.latitude},${nearAnchor.longitude}"
                 LaunchedEffect(Unit) { VoiceTiming.ready("interfaz") }
                 // Dónde está el usuario de verdad, no la "ciudad" del lugar más cercano.
                 var where by remember { mutableStateOf<String?>(null) }
@@ -982,7 +991,7 @@ class MainActivity : ComponentActivity() {
 
                 // Una guía de la ciudad entera no es un sitio al que ir ni que enumerar.
                 val places = catalogueResult?.places.orEmpty().filterNot(PlaceKinds::isCityGuide)
-                val upcoming = remember(places, positionKey, mode, skipped) {
+                val upcoming = remember(places, nearKey, mode, skipped) {
                     // Con el modelo, lo que solo tiene texto en otro idioma se traduce
                     // al narrarlo: la voz ve los mismos sitios que la pantalla.
                     queue.next(vehicleState, places, skipped, language, limit = 12, translates = translator != null)
@@ -1358,7 +1367,7 @@ class MainActivity : ComponentActivity() {
                 // Lo de alrededor, dentro del radio y del más cercano al más lejano:
                 // no la ciudad entera. Si dentro hay muy poco, el radio se amplía solo
                 // —un rastreo, como en las búsquedas— hasta que haya algo que ver.
-                val sights = remember(places, positionKey, radiusKm) {
+                val sights = remember(places, nearKey, radiusKm) {
                     val sorted = places.sortedBy { vehicleState.position.distanceTo(it.position) }
                     var reach = radiusKm * 1000.0
                     var inside = sorted.filter { vehicleState.position.distanceTo(it.position) <= reach }
@@ -2946,7 +2955,12 @@ class MainActivity : ComponentActivity() {
         passingOffered = cue.place
         memory.focusOn(cue.place)
         val c = Phrasebook.Context(state.position, memory.listed, memory, language)
-        val reply = Phrasebook.passingBy(c, cue.place, cue.side, com.secretworld.auto.domain.PassingBy.teaser(text))
+        // La frase del aviso, solo en el idioma de la conversación: un texto que
+        // solo existe en otra Wikipedia se quedaría a medias entre dos idiomas.
+        // Si el conductor pide más, la historia sí se traduce.
+        val sameLanguage = cue.place.contentLanguage == null || cue.place.contentLanguage == language
+        val teaser = if (sameLanguage) com.secretworld.auto.domain.PassingBy.teaser(text) else null
+        val reply = Phrasebook.passingBy(c, cue.place, cue.side, teaser)
         Log.i("SWPassing", "${cue.side} ${cue.place.name}, a ${cue.secondsToPass.toInt()} s: $reply")
         narration.say(reply) { voiceInput.listenForAnswer() }
     }
@@ -3698,6 +3712,8 @@ class MainActivity : ComponentActivity() {
         const val ARRIVAL_METERS = 150.0
         /** Entre un aviso al pasar y el siguiente, como poco. */
         const val PASSING_GAP_MS = 45_000L
+        /** Cada cuánto se reordena lo de alrededor mientras el coche avanza. */
+        const val NEAR_REFRESH_METERS = 300.0
         /** Cuánto vale un sí después de un aviso al pasar. */
         const val PASSING_ANSWER_MS = 30_000L
         /** La ventana flotante, algo más alta que ancha: núcleo, subtítulo y parada. */

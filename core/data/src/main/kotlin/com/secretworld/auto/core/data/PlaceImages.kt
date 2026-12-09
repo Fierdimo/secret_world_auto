@@ -243,7 +243,9 @@ internal fun creditLine(artist: String?, licence: String?): String? {
     val who = artist
         ?.replace(Regex("<[^>]*>"), " ")
         ?.replace("&amp;", "&")?.replace("&quot;", "\"")?.replace("&#039;", "'")?.replace("&nbsp;", " ")
-        ?.replace(Regex("\\s+"), " ")?.trim()
+        // La web del autor no se lee en un coche y empujaba la licencia fuera.
+        ?.replace(Regex("\\(?\\s*(https?://|www\\.)\\S+\\s*\\)?"), " ")
+        ?.replace(Regex("\\s+"), " ")?.trim()?.trim(',', ';', '-', '·')?.trim()
         ?.let { if (it.length > MAX_ARTIST) it.take(MAX_ARTIST - 1).trimEnd() + "…" else it }
         ?.takeIf { it.isNotBlank() }
     val what = licence?.trim()?.takeIf { it.isNotBlank() }

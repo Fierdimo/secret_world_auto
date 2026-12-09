@@ -66,4 +66,10 @@ class PhotoCreditTest {
         assertEquals("Public domain", creditLine(null, "Public domain"))
         assertNull(creditLine(" ", null))
     }
+
+    @Test
+    fun `la web del autor no sale`() {
+        assertEquals("Stefan Bauer · CC BY-SA 2.5", creditLine("Stefan Bauer, http://www.ferras.at", "CC BY-SA 2.5"))
+        assertEquals("Jane Doe · CC BY 4.0", creditLine("Jane Doe (www.janedoe.com)", "CC BY 4.0"))
+    }
 }

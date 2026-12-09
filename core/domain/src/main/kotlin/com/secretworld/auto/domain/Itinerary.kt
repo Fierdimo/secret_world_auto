@@ -31,9 +31,35 @@ object PlaceKinds {
     fun isCityGuide(place: Place): Boolean {
         val city = place.city?.let(::normalise)?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         val name = place.name.lowercase()
-        val head = name.substringBefore(',').substringBefore(':')
-        return head != name && normalise(head).trim().startsWith(city)
+        val head = name.substringBefore(',').substringBefore(':').substringBefore('|')
+        val start = normalise(head).trim()
+        // Solo el nombre de la ciudad, y en otro idioma que el del campo ciudad:
+        // «Rome» con ciudad «Roma». Como parada se leía «de Rome a…».
+        if (head == name) return sameCity(start, city)
+        return start.startsWith(city) || sameCity(start, city)
     }
+
+    /** «rome» y «roma», «seville» y «sevilla»: la misma ciudad en otro idioma. */
+    private fun sameCity(name: String, city: String): Boolean {
+        if (name.length < MIN_CITY_CHARS || city.length < MIN_CITY_CHARS) return false
+        return editDistance(name, city) <= maxOf(1, city.length / 3)
+    }
+
+    private fun editDistance(a: String, b: String): Int {
+        var previous = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            val current = IntArray(b.length + 1)
+            current[0] = i
+            for (j in 1..b.length) {
+                val change = if (a[i - 1] == b[j - 1]) 0 else 1
+                current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + change)
+            }
+            previous = current
+        }
+        return previous[b.length]
+    }
+
+    private const val MIN_CITY_CHARS = 4
 
     /** Si el nombre del lugar contiene alguna de estas raíces ("castill", "muse"). */
     fun nameMentions(place: Place, stems: Set<String>): Boolean {
