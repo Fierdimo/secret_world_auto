@@ -18,6 +18,8 @@ litertlm = "0.20.1"
 # SDK de Pleos: https://document.pleos.ai
 pleosNaviHelper = "3.0.5"
 pleosSpeech = "3.3.1"
+# Android Auto: plantillas de la Car App Library. https://developer.android.com/training/cars
+carApp = "1.7.0"
 
 # Android. Pleos exige minSdk 28 o mas.
 compileSdk = "37"
@@ -51,6 +53,9 @@ litertlm-android = { module = "com.google.ai.edge.litertlm:litertlm-android", ve
 pleos-navihelper = { module = "ai.pleos.playground:NaviHelper", version.ref = "pleosNaviHelper" }
 pleos-tts = { module = "ai.pleos.playground:TextToSpeech", version.ref = "pleosSpeech" }
 pleos-stt = { module = "ai.pleos.playground:SpeechToText", version.ref = "pleosSpeech" }
+androidx-car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
+androidx-car-app-projected = { module = "androidx.car.app:app-projected", version.ref = "carApp" }
+coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

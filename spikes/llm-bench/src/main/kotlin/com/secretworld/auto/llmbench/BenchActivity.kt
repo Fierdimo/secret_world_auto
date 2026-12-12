@@ -89,12 +89,30 @@ class BenchActivity : Activity() {
             // `hybrid`: lo que hace la app. La gramática, y Gemma 4 para lo que
             // ella no entiende o puede entender mal (LayeredIntentResolver).
             "gemma4", "hybrid" -> {
-                val file = File(filesDir, "models/gemma4-e2b/model.litertlm")
+                val file = File(filesDir, "models/gemma4-e2b/model.litertlm").takeIf { it.isFile }
+                    ?: File(getExternalFilesDir("models"), "gemma4-e2b/model.litertlm")
+                // `--es backend gpu`, `cpu` o `cpu6` (seis hilos): dónde corre.
+                val backend = when (val b = intent.getStringExtra("backend") ?: "cpu") {
+                    "gpu" -> com.google.ai.edge.litertlm.Backend.GPU()
+                    "npu" -> com.google.ai.edge.litertlm.Backend.NPU(applicationInfo.nativeLibraryDir)
+                    else -> com.google.ai.edge.litertlm.Backend.CPU(b.removePrefix("cpu").toIntOrNull())
+                }
+                line("backend: ${intent.getStringExtra("backend") ?: "cpu"}")
                 // `--es cache none`: sin la caché de pesos en disco, que es casi
                 // otro modelo entero y no cabe en el emulador de Pleos.
                 val weightCache = if (intent.getStringExtra("cache") == "none") null else cacheDir
                 line("caché de pesos: ${weightCache?.absolutePath ?: "ninguna"}")
-                val gemma4 = LiteRtLanguageModel(file, weightCache)
+                // `--es act int8` / `fp16`: la precisión de las cuentas.
+                val act = intent.getStringExtra("act")?.let { a ->
+                    com.google.ai.edge.litertlm.ActivationDataType.entries.first { it.name.lowercase().replace("float", "fp") == a }
+                }
+                // `--ez ynn true`: YNNPACK, los núcleos de CPU nuevos del motor.
+                if (intent.hasExtra("ynn")) {
+                    @OptIn(com.google.ai.edge.litertlm.ExperimentalApi::class)
+                    com.google.ai.edge.litertlm.ExperimentalFlags.enableYnnpack = intent.getBooleanExtra("ynn", false)
+                    line("ynnpack: ${intent.getBooleanExtra("ynn", false)}")
+                }
+                val gemma4 = LiteRtLanguageModel(file, weightCache, backend, act)
                 gemma4.load().getOrElse { return fail("no cargó Gemma 4: $it") }
                 line("cargado en ${ms(started)} ms")
                 val warm = System.nanoTime()
@@ -112,12 +130,28 @@ class BenchActivity : Activity() {
             }
         }
         line("memoria: ${pssBefore} MB antes, ${pssMb()} MB con el modelo")
+        // `--ez probe true`: cuánto cuesta una petición según su largo, para
+        // separar el coste fijo de cada llamada del de leer la petición.
+        if (intent.getBooleanExtra("probe", false) && model != null) {
+            val lm = model as LanguageModel
+            for (words in listOf(1, 1, 20, 60, 120)) {
+                val request = "Driver: \"" + List(words) { "ok" }.joinToString(" ") + "\"\n"
+                val t = System.nanoTime()
+                lm.complete(IntentPrompt.PREFIX, request, stopAt = '|')
+                line("sonda $words palabras: ${ms(t)} ms")
+            }
+            release()
+            line("BENCH DONE")
+            return
+        }
         line("")
 
         val rows = mutableListOf<String>()
         var peak = pssMb()
         val counted = model?.let { CountingModel(it as LanguageModel) }
-        val results = BenchCases.ALL.map { case ->
+        // `--ei limit 8`: solo las primeras frases, para comparar rápido.
+        val cases = BenchCases.ALL.take(intent.getIntExtra("limit", Int.MAX_VALUE))
+        val results = cases.map { case ->
             val resolver: IntentResolver = if (model == null) {
                 GrammarIntentResolver(case.language)
             } else if (which == "hybrid") {
@@ -135,6 +169,8 @@ class BenchActivity : Activity() {
                     model as LanguageModel,
                     position = { BenchCases.HERE },
                     language = case.language,
+                    // `--ez speaks false`: solo la herramienta, como en el coche.
+                    speaks = intent.getBooleanExtra("speaks", true),
                     onFailure = { Log.e(TAG, "el modelo falló", it) },
                 )
             }

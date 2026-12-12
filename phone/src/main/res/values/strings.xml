@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Secret World</string>
+    <string name="phone_ready">Connect your phone to Android Auto and open Secret World on the car screen.</string>
+    <string name="phone_location">Secret World needs your location and microphone to tell you about the places around you and hear what you ask.</string>
+    <string name="phone_allow">Allow location</string>
+</resources>

@@ -258,6 +258,29 @@ class VoiceGrammarTest {
     }
 
     @Test
+    fun `llevame a un sitio recien enumerado es ir, no contarlo`() {
+        val listed = listOf(circus, forum)
+        assertEquals(VoiceCommand.TakeMeThere(forum), VoiceGrammar.parse("llévame al roman forum", places, listed = listed, language = VoiceLanguage.SPANISH))
+        assertEquals(VoiceCommand.TellMeAbout(forum), VoiceGrammar.parse("the roman forum", places, listed = listed, language = VoiceLanguage.SPANISH))
+    }
+
+    @Test
+    fun `llevame al segundo de la lista es ir a ese`() {
+        val listed = listOf(circus, forum)
+        assertEquals(VoiceCommand.TakeMeThere(forum), VoiceGrammar.parse("mejor llévame al segundo", places, listed = listed, language = VoiceLanguage.SPANISH))
+        assertEquals(VoiceCommand.TakeMeThere(circus), VoiceGrammar.parse("portami al primo", places, listed = listed, language = VoiceLanguage.ITALIAN))
+    }
+
+    @Test
+    fun `un nombre mal oido pero que suena igual es ese sitio`() {
+        val popa = place("30", "Cerro de La Popa")
+        val convento = place("31", "Convento de la Popa")
+        val near = listOf(popa, convento)
+        assertEquals(VoiceCommand.TakeMeThere(popa), VoiceGrammar.parse("llévame al cerro de la boba", near, language = VoiceLanguage.SPANISH))
+        assertEquals(VoiceCommand.TakeMeThere(convento), VoiceGrammar.parse("llévame al convento de la boba", near, language = VoiceLanguage.SPANISH))
+    }
+
+    @Test
     fun `parar gana aunque la frase nombre un lugar`() {
         // Es una orden de seguridad: quiere silencio ya, no una narracion nueva.
         assertEquals(

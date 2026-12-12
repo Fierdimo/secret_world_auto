@@ -171,6 +171,23 @@ class OnDeviceVoiceInput(
     @Volatile
     var source: Int = MediaRecorder.AudioSource.VOICE_RECOGNITION
 
+    /**
+     * Otro micrófono que el del dispositivo: en Android Auto, el del coche. Si
+     * devuelve `null`, se usa el del dispositivo. Se pide al abrir el micrófono.
+     */
+    @Volatile
+    var externalMic: (() -> Mic?)? = null
+
+    /** Un micrófono que entrega PCM de 16 bits, mono, a [SAMPLE_RATE]. */
+    interface Mic {
+        val name: String
+
+        /** Lee hasta `pcm.size` muestras, bloqueando. Devuelve cuántas, o ≤ 0 si se cerró. */
+        fun read(pcm: ShortArray): Int
+
+        fun close()
+    }
+
     @Volatile
     private var running = false
     private var thread: Thread? = null
@@ -303,6 +320,14 @@ class OnDeviceVoiceInput(
     @SuppressLint("MissingPermission")
     private fun audioLoop() {
         val engines = engines ?: run { running = false; return }
+        val external = runCatching { externalMic?.invoke() }
+            .onFailure { Log.w(TAG, "micrófono externo no disponible", it) }
+            .getOrNull()
+        if (external != null) {
+            Log.i(TAG, "micrófono: ${external.name}")
+            listenLoop(engines, external)
+            return
+        }
         val minBuffer = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         // VOICE_RECOGNITION: la fuente pensada para reconocedores, sin procesado
         // que cambie la voz. Es la única con la que el detector reconoce "Siky"
@@ -332,6 +357,35 @@ class OnDeviceVoiceInput(
         }
         val echo = if (AcousticEchoCanceler.isAvailable()) AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true } else null
         Log.i(TAG, "cancelación de eco: ${echo?.enabled ?: "no disponible"} · fuente: ${if (source == MediaRecorder.AudioSource.VOICE_COMMUNICATION) "comunicación" else "reconocimiento"} · interrumpir: $bargeIn")
+        try {
+            record.startRecording()
+            // Por dónde entra el audio: en un móvil con auriculares conectados no
+            // es obvio, y cambia lo que significa cada medida del registro.
+            record.routedDevice?.let { Log.i(TAG, "micrófono en uso: ${it.productName} (tipo ${it.type})") }
+        } catch (e: Exception) {
+            Log.e(TAG, "no se pudo abrir el micrófono", e)
+            _state.value = VoiceInput.State.Failed(e.message ?: "audio failure")
+            record.release()
+            echo?.release()
+            running = false
+            return
+        }
+        listenLoop(
+            engines,
+            object : Mic {
+                override val name = "dispositivo"
+                override fun read(pcm: ShortArray) = record.read(pcm, 0, pcm.size, AudioRecord.READ_BLOCKING)
+                override fun close() {
+                    runCatching { record.stop() }
+                    record.release()
+                    echo?.release()
+                }
+            },
+        )
+    }
+
+    /** El bucle de escucha sobre un micrófono ya abierto. Lo cierra al terminar. */
+    private fun listenLoop(engines: Engines, mic: Mic) {
 
         // Un toque breve al oír "Siky". Es lo que separa "me ha oído" de "no sé
         // si me ha oído": sin él, el conductor repite la orden justo mientras
@@ -353,17 +407,14 @@ class OnDeviceVoiceInput(
         var levelChunks = 0
 
         try {
-            record.startRecording()
             abortRequested = false
-            // Por dónde entra el audio: en un móvil con auriculares conectados no
-            // es obvio, y cambia lo que significa cada medida del registro.
-            record.routedDevice?.let { Log.i(TAG, "micrófono en uso: ${it.productName} (tipo ${it.type})") }
             while (running) {
                 // Sin vigilancia ni orden pendiente no hay nada que oír.
                 if (mode != Mode.CAPTURE && !spotting && !directRequested) break
 
-                val n = record.read(pcm, 0, pcm.size, AudioRecord.READ_BLOCKING)
-                if (n <= 0) continue
+                val n = mic.read(pcm)
+                if (n < 0) break
+                if (n == 0) continue
                 var energy = 0.0
                 for (i in 0 until n) {
                     chunk[i] = pcm[i] / 32768f
@@ -483,9 +534,7 @@ class OnDeviceVoiceInput(
             Log.e(TAG, "el hilo de audio ha muerto", e)
             _state.value = VoiceInput.State.Failed(e.message ?: "audio failure")
         } finally {
-            runCatching { record.stop() }
-            record.release()
-            echo?.release()
+            mic.close()
             chime?.release()
             spotStream.release()
             running = false

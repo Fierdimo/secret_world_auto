@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_title" translatable="false">Secret World</string>
+    <string name="car_nothing_near">Nothing to tell around here yet</string>
+    <string name="car_listen">Listen</string>
+    <string name="car_take_me_there">Take me there</string>
+    <string name="car_no_navigation">No navigation app to open the route</string>
+    <string name="car_passing">You\'re passing it now</string>
+    <string name="car_tell_me_more">Tell me more</string>
+    <string name="car_no_thanks">No, thanks</string>
+    <string name="car_location_needed">Secret World needs your location to tell you about the places around you.</string>
+    <string name="car_allow">Allow on the phone</string>
+    <string name="car_listening">Listening…</string>
+    <string name="car_mic_needed">Allow the microphone on your phone to talk to Secret World.</string>
+    <string name="car_talk">Talk</string>
+    <string name="car_listening_channel">Listening</string>
+    <string name="car_listening_note">Listening for «Sícret» while you drive.</string>
+</resources>

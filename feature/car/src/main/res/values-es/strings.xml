@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="car_nothing_near">Aún no hay nada que contar por aquí</string>
+    <string name="car_listen">Escuchar</string>
+    <string name="car_take_me_there">Llévame</string>
+    <string name="car_no_navigation">No hay navegador para abrir la ruta</string>
+    <string name="car_passing">Estás pasando por delante</string>
+    <string name="car_tell_me_more">Cuéntame más</string>
+    <string name="car_no_thanks">No, gracias</string>
+    <string name="car_location_needed">Secret World necesita tu ubicación para contarte lo que hay a tu alrededor.</string>
+    <string name="car_allow">Permitir en el móvil</string>
+    <string name="car_listening">Te escucho…</string>
+    <string name="car_mic_needed">Permite el micrófono en el móvil para hablar con Secret World.</string>
+    <string name="car_talk">Hablar</string>
+    <string name="car_listening_channel">Escucha</string>
+    <string name="car_listening_note">Atento a «Sícret» mientras conduces.</string>
+</resources>

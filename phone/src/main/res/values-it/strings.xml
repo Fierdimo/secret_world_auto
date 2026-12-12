@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="phone_ready">Collega il telefono ad Android Auto e apri Secret World sullo schermo dell\'auto.</string>
+    <string name="phone_location">Secret World ha bisogno della tua posizione e del microfono per raccontarti cosa c\'è intorno a te e sentire cosa chiedi.</string>
+    <string name="phone_allow">Consenti posizione</string>
+</resources>

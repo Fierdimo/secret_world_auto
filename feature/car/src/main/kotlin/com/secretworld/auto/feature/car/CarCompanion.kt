@@ -1,0 +1,454 @@
+package com.secretworld.auto.feature.car
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import com.secretworld.auto.core.data.CatalogueRepository
+import com.secretworld.auto.core.data.DeviceIdentity
+import com.secretworld.auto.core.data.PlaceCache
+import com.secretworld.auto.core.data.SecretWorldApi
+import com.secretworld.auto.core.data.WikipediaPlaces
+import com.secretworld.auto.core.platform.DeviceVehicleSource
+import com.secretworld.auto.domain.Ambiguity
+import com.secretworld.auto.domain.ConversationMemory
+import com.secretworld.auto.domain.GrammarIntentResolver
+import com.secretworld.auto.domain.IntentPrompt
+import com.secretworld.auto.domain.IntentResolver
+import com.secretworld.auto.domain.LayeredIntentResolver
+import com.secretworld.auto.domain.LlmIntentResolver
+import com.secretworld.auto.domain.Resolution
+import com.secretworld.auto.domain.VoiceCommand
+import com.secretworld.auto.domain.VoiceGrammar
+import com.secretworld.auto.domain.Coordinates
+import com.secretworld.auto.domain.PassingBy
+import com.secretworld.auto.domain.Phrasebook
+import com.secretworld.auto.domain.Place
+import com.secretworld.auto.domain.PlaceKinds
+import com.secretworld.auto.domain.VehicleState
+import com.secretworld.auto.domain.VoiceLanguage
+import com.secretworld.auto.feature.voice.AndroidTtsSpeaker
+import com.secretworld.auto.feature.voice.Gemma4Download
+import com.secretworld.auto.feature.voice.RemoteLanguageModel
+import com.secretworld.auto.feature.voice.SharedRemoteLanguageModel
+import com.secretworld.auto.feature.voice.NarrationController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+/**
+ * Lo que hace Secret World en el coche, sin pantalla: dónde está el coche, qué
+ * hay alrededor y qué se va a ver ahora.
+ *
+ * Es lo mismo que hace la app de Pleos —la lista que sigue al coche cada
+ * [NEAR_REFRESH_METERS], los avisos al pasar con [PassingBy] y las frases de
+ * [Phrasebook]—, separado de la pantalla: en Android Auto las pantallas son
+ * plantillas que dibuja el coche, y lo que cuenta la app sigue sonando aunque el
+ * conductor tenga el navegador delante.
+ */
+class CarCompanion(context: Context, private val scope: CoroutineScope) {
+
+    private val context = context.applicationContext
+
+    val language: VoiceLanguage = VoiceLanguage.fromTag(Locale.getDefault().language) ?: VoiceLanguage.ENGLISH
+
+    private val vehicle = DeviceVehicleSource(context, ROME)
+    private val catalogue = CatalogueRepository(
+        SecretWorldApi.create(DeviceIdentity.of(context)),
+        wikipedia = WikipediaPlaces(),
+        cache = PlaceCache(context.filesDir),
+    )
+    val narration = NarrationController(context, catalogue, scope, language, speaker = AndroidTtsSpeaker(context))
+
+    private val memory = ConversationMemory()
+    private val passingBy = PassingBy()
+
+    /**
+     * Lo que la voz pide hacer en la pantalla del coche: enseñar un sitio, abrir
+     * el navegador o volver a escuchar. Lo pone la sesión.
+     */
+    interface Actions {
+        fun show(place: Place)
+        fun navigate(place: Place)
+        fun search(query: String)
+        fun listenAgain()
+    }
+
+    var actions: Actions? = null
+
+    private val grammar = GrammarIntentResolver(language)
+
+    /**
+     * La gramática y, para lo que ella no entiende o puede entender mal —una
+     * negación, un cambio de idea—, Gemma 4 en el teléfono, si está instalado.
+     * Como en Pleos: el modelo solo elige la orden; lo que se dice sale del
+     * [Phrasebook]. Si tarda más de [MODEL_TIMEOUT_MS], vale la gramática.
+     */
+    private var resolver: IntentResolver = LayeredIntentResolver(grammar, fallback = null)
+
+    private var model: RemoteLanguageModel? = null
+
+    /** El sitio que se acaba de ofrecer —«¿te llevo o te la cuento?»—, esperando el sí. */
+    private var offered: Place? = null
+
+    val state: StateFlow<VehicleState> = vehicle.state
+
+    private val _nearby = MutableStateFlow<List<Place>>(emptyList())
+
+    /** Lo de alrededor, del más cercano al más lejano. */
+    val nearby: StateFlow<List<Place>> = _nearby.asStateFlow()
+
+    private val _loading = MutableStateFlow(true)
+    val loading: StateFlow<Boolean> = _loading.asStateFlow()
+
+    private val _offer = MutableStateFlow<Place?>(null)
+
+    /** El sitio por el que se acaba de pasar, mientras se espera el sí o el no. */
+    val offer: StateFlow<Place?> = _offer.asStateFlow()
+
+    /** Todo lo de la zona; [nearby] es lo más cercano de esto. */
+    private var around: List<Place> = emptyList()
+    private var anchor: Coordinates? = null
+    private var zoneKey: String? = null
+    private val cued = mutableSetOf<String>()
+    private var lastCueAt = 0L
+    private var offerTimeout: Job? = null
+    private var started = false
+
+    fun start() {
+        if (started) return
+        started = true
+        vehicle.start()
+        scope.launch { vehicle.state.collect(::onMove) }
+        // El modelo, cuando esté en el teléfono: ya instalado, o al acabar de bajarse.
+        scope.launch {
+            Gemma4Download.state(context).collect { if (it == Gemma4Download.State.Installed) attachModel() }
+        }
+    }
+
+    fun release() {
+        vehicle.stop()
+        narration.release()
+        model?.release()
+        model = null
+    }
+
+    /**
+     * Carga Gemma 4 en su proceso y le deja procesadas las instrucciones, que es
+     * lo caro. Hasta que esté, la gramática atiende sola.
+     */
+    private fun attachModel() {
+        if (model != null) return
+        val gemma = SharedRemoteLanguageModel.get(context)
+        model = gemma
+        resolver = LayeredIntentResolver(
+            grammar = grammar,
+            fallback = LlmIntentResolver(gemma, position = { state.value.position }, language = language, speaks = false) {
+                Log.w(TAG, "el modelo no contestó: $it")
+            },
+            timeoutMs = MODEL_TIMEOUT_MS,
+        )
+        scope.launch {
+            val started = SystemClock.elapsedRealtime()
+            gemma.load()
+                .onSuccess {
+                    Log.i(TAG, "modelo ${gemma.name} cargado en ${SystemClock.elapsedRealtime() - started} ms")
+                    gemma.warm(IntentPrompt.PREFIX)
+                    Log.i(TAG, "modelo listo en ${SystemClock.elapsedRealtime() - started} ms")
+                }
+                .onFailure { Log.w(TAG, "modelo ${gemma.name} no disponible: $it") }
+        }
+    }
+
+    fun textFor(place: Place): String? = catalogue.textFor(place, language)
+
+    fun listen(place: Place) {
+        memory.focusOn(place)
+        narration.listen(place)
+    }
+
+    /** Sí al aviso: la historia entera. */
+    fun accept() {
+        val place = _offer.value ?: return
+        clearOffer()
+        listen(place)
+    }
+
+    fun decline() = clearOffer()
+
+    /** Se habla encima de lo que sonaba: lo que se pide ahora manda. */
+    fun interrupt() {
+        if (narration.state.value !is NarrationController.State.Idle) narration.stop()
+    }
+
+    /** «Sícret» a secas: contesta y escucha lo que viene. */
+    fun wake() {
+        ask(language.say(en = "Yes?", es = "¿Sí?", it = "Sì?"))
+    }
+
+    /**
+     * Lo que dijo el conductor, en todas las lecturas del reconocedor. Lo
+     * entiende la gramática —la misma de Pleos— y se hace lo que pide.
+     */
+    suspend fun hear(readings: List<String>) {
+        val order = readings.firstOrNull() ?: return
+        val candidates = (_nearby.value + around).distinctBy { it.id }
+        val understood = readings.map { grammar.resolve(it, candidates, memory) }
+            .filter { it.command !is VoiceCommand.NotUnderstood }
+        fun picksListed(command: VoiceCommand) = when (command) {
+            is VoiceCommand.TakeMeThere -> command.place in memory.listed
+            is VoiceCommand.ChooseAction -> command.place in memory.listed
+            is VoiceCommand.TellMeAbout -> command.place in memory.listed
+            else -> false
+        }
+        val started = SystemClock.elapsedRealtime()
+        val resolution = if (Ambiguity.of(order)) {
+            resolver.resolve(order, candidates, memory)
+        } else {
+            understood.firstOrNull { picksListed(it.command) }
+                ?: understood.firstOrNull { it.command is VoiceCommand.NavigateToNamed || it.command is VoiceCommand.TakeMeThere }
+                ?: understood.firstOrNull()
+                ?: resolver.resolve(order, candidates, memory)
+        }
+        val c = Phrasebook.Context(state.value.position, _nearby.value, memory, language)
+        val reply = obey(resolution, c)
+        Log.i(TAG, "«$order» → ${resolution.command::class.simpleName} en ${SystemClock.elapsedRealtime() - started} ms (modelo ${model?.let { if (it.ready) "listo" else "cargando" } ?: "ausente"}) · «$reply»")
+        if (reply.isNotEmpty()) memory.remember(order, reply)
+    }
+
+    /** Hace lo que se pidió y devuelve lo que se dice. Lo mismo que en Pleos, con las plantillas del coche. */
+    private fun obey(resolution: Resolution, c: Phrasebook.Context): String {
+        val said = resolution.reply
+        val passing = _offer.value
+        return when (val command = resolution.command) {
+            is VoiceCommand.TellMeAbout -> tell(command.place, c, said)
+
+            is VoiceCommand.ChooseAction -> {
+                memory.focusOn(command.place)
+                offered = command.place
+                val reply = if (textFor(command.place).isNullOrBlank()) {
+                    Phrasebook.offerRoute(c, command.place)
+                } else {
+                    Phrasebook.chooseAction(c, command.place)
+                }
+                ask(reply)
+            }
+
+            is VoiceCommand.WhichOne -> {
+                memory.listed(command.places, choosing = true)
+                ask(Phrasebook.whichOne(c, command.places))
+            }
+
+            VoiceCommand.WhatIsNearby -> {
+                val near = _nearby.value.take(LISTED)
+                memory.listed(near)
+                val reply = said ?: if (near.isEmpty()) Phrasebook.nothingNearby(c) else Phrasebook.nearby(c, near)
+                if (near.isEmpty()) say(reply) else ask(reply)
+            }
+
+            VoiceCommand.TellMeMore -> say(said ?: Phrasebook.noMore(c))
+
+            is VoiceCommand.TakeMeThere -> {
+                val target = command.place ?: memory.focus ?: memory.listed.firstOrNull()
+                if (target == null) {
+                    ask(Phrasebook.noDestination(c))
+                } else {
+                    // El navegador anuncia la ruta él mismo: aquí, en silencio.
+                    actions?.navigate(target)
+                    Phrasebook.routingTo(c, target)
+                }
+            }
+
+            is VoiceCommand.NavigateToNamed -> {
+                actions?.search(listOfNotNull(command.name, command.area).joinToString(", "))
+                Phrasebook.lookingFor(c, command.name)
+            }
+
+            is VoiceCommand.FindPlaces -> {
+                // Buscar un tipo de sitio es lo que mejor hace el navegador: se le pasa.
+                val area = command.area?.takeIf { it != VoiceGrammar.CITY_CENTRE }
+                actions?.search(listOfNotNull(command.query, area).joinToString(", "))
+                Phrasebook.searching(c, command.query)
+            }
+
+            VoiceCommand.Yes -> when {
+                passing != null -> {
+                    clearOffer()
+                    tell(passing, c, null)
+                }
+                offered != null -> {
+                    val place = offered!!
+                    offered = null
+                    actions?.navigate(place)
+                    Phrasebook.routingTo(c, place)
+                }
+                else -> ask(language.say(en = "Go ahead.", es = "Dime.", it = "Dimmi."))
+            }
+
+            VoiceCommand.No -> {
+                offered = null
+                clearOffer()
+                say(said ?: Phrasebook.stopped(c))
+            }
+
+            VoiceCommand.Skip -> {
+                narration.stop()
+                clearOffer()
+                val current = memory.focus ?: _nearby.value.firstOrNull()
+                if (current == null) {
+                    say(said ?: Phrasebook.nothingToSkip(c))
+                } else {
+                    cued += current.id
+                    say(said ?: Phrasebook.skipped(c, current, _nearby.value.firstOrNull { it.id != current.id }))
+                }
+            }
+
+            VoiceCommand.Stop, VoiceCommand.EndRoute -> {
+                narration.stop()
+                clearOffer()
+                say(said ?: Phrasebook.stopped(c))
+            }
+
+            is VoiceCommand.SwitchLanguage -> say(
+                language.say(
+                    en = "In the car I speak the phone's language.",
+                    es = "En el coche hablo el idioma del teléfono.",
+                    it = "In auto parlo la lingua del telefono.",
+                ),
+            )
+
+            is VoiceCommand.PlanItinerary,
+            VoiceCommand.StartItinerary,
+            VoiceCommand.ShowItineraries,
+            is VoiceCommand.AddToItinerary,
+            VoiceCommand.BuildItinerary,
+            -> say(
+                language.say(
+                    en = "Itineraries aren't in the car yet.",
+                    es = "Los itinerarios aún no están en el coche.",
+                    it = "Gli itinerari non sono ancora in auto.",
+                ),
+            )
+
+            VoiceCommand.ForgetProfile -> say(Phrasebook.profileForgotten(c))
+
+            is VoiceCommand.Clarify -> ask(command.question)
+
+            is VoiceCommand.NotUnderstood -> say(Phrasebook.notUnderstood(c))
+        }
+    }
+
+    /** Contar un sitio: una entrada corta y la historia, con su ficha delante. */
+    private fun tell(place: Place, c: Phrasebook.Context, said: String?): String {
+        memory.focusOn(place)
+        if (textFor(place).isNullOrBlank()) {
+            offered = place
+            return ask(Phrasebook.offerRoute(c, place))
+        }
+        actions?.show(place)
+        val intro = said ?: Phrasebook.playing(c, place)
+        narration.say(intro) { narration.listen(place) }
+        return intro
+    }
+
+    private fun say(text: String): String {
+        narration.say(text)
+        return text
+    }
+
+    /** Se pregunta algo: al terminar de decirlo, se escucha la respuesta. */
+    private fun ask(text: String): String {
+        narration.say(text) { scope.launch { actions?.listenAgain() } }
+        return text
+    }
+
+    private fun onMove(state: VehicleState) {
+        // El catálogo se pide por zona; reordenar es cada pocos cientos de metros.
+        val key = "%.2f,%.2f".format(Locale.ROOT, state.position.latitude, state.position.longitude)
+        if (key != zoneKey) {
+            zoneKey = key
+            scope.launch {
+                val found = runCatching { catalogue.nearby(state.position, language = language).places }
+                    .onFailure { Log.w(TAG, "catálogo: $it") }
+                    .getOrNull() ?: return@launch
+                // Solo lo que tiene texto en el idioma del conductor: en Android
+                // Auto no hay modelo que traduzca, y oír una historia en otro
+                // idioma con la voz del teléfono no sirve.
+                around = found
+                    .filterNot(PlaceKinds::isCityGuide)
+                    .filter { it.contentLanguage == null || it.contentLanguage == language }
+                _loading.value = false
+                reorder(vehicle.state.value)
+            }
+        }
+        val last = anchor
+        if (last == null || state.position.distanceTo(last) > NEAR_REFRESH_METERS) reorder(state)
+        checkPassingBy(state)
+    }
+
+    private fun reorder(state: VehicleState) {
+        if (around.isEmpty()) return
+        anchor = state.position
+        _nearby.value = around.sortedBy { state.position.distanceTo(it.position) }.take(MAX_NEARBY)
+    }
+
+    /**
+     * Avisar de lo que se va a ver: lo mismo que en Pleos. Nunca encima de otra
+     * cosa, ni más de uno cada [PASSING_GAP_MS].
+     */
+    private fun checkPassingBy(state: VehicleState) {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastCueAt < PASSING_GAP_MS) return
+        if (_offer.value != null) return
+        if (narration.silent.value || narration.state.value !is NarrationController.State.Idle) return
+        val cue = passingBy.next(state, around, cued) ?: return
+        cued += cue.place.id
+        val text = catalogue.textFor(cue.place, language)
+        if (text.isNullOrBlank()) return
+        lastCueAt = now
+        memory.focusOn(cue.place)
+        val c = Phrasebook.Context(state.position, _nearby.value, memory, language)
+        val reply = Phrasebook.passingBy(c, cue.place, cue.side, PassingBy.teaser(text))
+        Log.i(TAG, "${cue.side} ${cue.place.name}: $reply")
+        _offer.value = cue.place
+        offerTimeout?.cancel()
+        offerTimeout = scope.launch {
+            delay(OFFER_MS)
+            clearOffer()
+        }
+        // Se le pregunta si quiere saber más: al terminar, se escucha el sí o el no.
+        narration.say(reply) { if (_offer.value == cue.place) actions?.listenAgain() }
+    }
+
+    private fun clearOffer() {
+        offerTimeout?.cancel()
+        _offer.value = null
+    }
+
+    companion object {
+        private const val TAG = "SWCar"
+        val ROME = Coordinates(41.8859, 12.4850)
+
+        /** Cada cuánto se reordena lo de alrededor mientras el coche avanza. */
+        const val NEAR_REFRESH_METERS = 300.0
+
+        /** Una lista en el coche es corta: el conductor no la recorre. */
+        const val MAX_NEARBY = 6
+
+        /** Entre un aviso al pasar y el siguiente, como poco. */
+        const val PASSING_GAP_MS = 45_000L
+
+        /** Lo que se espera al modelo: el mismo límite que el asistente de Pleos. */
+        const val MODEL_TIMEOUT_MS = 7_000L
+
+        /** Lo que se enumera de viva voz: más no se recuerda conduciendo. */
+        const val LISTED = 3
+
+        /** Cuánto vale el sí después de un aviso. */
+        const val OFFER_MS = 30_000L
+    }
+}

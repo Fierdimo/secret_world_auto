@@ -212,8 +212,11 @@ object VoiceGrammar {
         pickFromListed(words, listed)?.let { place ->
             // Lo que salió de una búsqueda no tiene historia: la pregunta era
             // "¿te llevo a alguno?", así que se lleva.
+            // «Llévame al convento» justo después de enumerarlo es ir, no oírlo:
+            // el verbo manda sobre la lista.
+            val navigate = words.hasAny(NAVIGATE) || words.any { word -> NAVIGATE_STEMS.any(word::startsWith) }
             return when {
-                place.kind != null -> VoiceCommand.TakeMeThere(place)
+                place.kind != null || navigate -> VoiceCommand.TakeMeThere(place)
                 choosing -> VoiceCommand.ChooseAction(place)
                 else -> VoiceCommand.TellMeAbout(place)
             }
@@ -229,6 +232,8 @@ object VoiceGrammar {
         if (words.joinToString(" ") in NAVIGATE_ALONE) return VoiceCommand.TakeMeThere(focus)
         val navigate = words.hasAny(NAVIGATE) || words.any { word -> NAVIGATE_STEMS.any(word::startsWith) }
         if (navigate) {
+            // «Llévame al segundo», recién enumerada una lista: ese sitio.
+            ordinalIn(words)?.let { index -> listed.getOrNull(index)?.let { return VoiceCommand.TakeMeThere(it) } }
             val named = namedDestination(words)
             // Un sitio del catálogo solo si contiene lo pedido: "llévame al centro
             // comercial San Fernando" iba a la Casa del fuerte de **San** Juan.
@@ -311,6 +316,9 @@ object VoiceGrammar {
         // "The castle" o "il castello" es el "Castillo San Felipe": los nombres
         // del catálogo vienen en el idioma de su fuente, no en el de quien habla.
         if (Landmarks.same(heard, name)) return true
+        // «Cerro de la boba» es el Cerro de La Popa: el reconocedor confunde las
+        // consonantes que suenan parecido.
+        if (NameMatcher.soundsAlike(heard, name)) return true
         if (heard.length < 5 || name.length < 5) return false
         val allowed = if (name.length >= 8) 2 else 1
         return Script.editDistance(heard, name) <= allowed

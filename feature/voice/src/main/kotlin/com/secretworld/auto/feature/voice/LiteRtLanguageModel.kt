@@ -1,6 +1,7 @@
 package com.secretworld.auto.feature.voice
 
 import android.util.Log
+import com.google.ai.edge.litertlm.ActivationDataType
 import com.google.ai.edge.litertlm.Backend
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
@@ -36,10 +37,17 @@ import java.io.File
  *   tamaño parecido al modelo, que hace que la segunda carga sea rápida y que
  *   los pesos se lean del disco en vez de ocupar RAM. `null` lo desactiva
  *   (":nocache"): más RAM y cada carga reempaqueta, pero no hace falta el disco.
+ * @param backend dónde corre. En la CPU, con todos los núcleos: en un
+ *   Snapdragon 680, leer cada petición baja de 6,8 a 5,6 s y preparar el prefijo
+ *   de 43 a 33 s respecto al valor del motor. La GPU no: con un modelo de 2,6 GB
+ *   que comparte memoria con todo el teléfono, tumbó la pantalla del sistema.
+ * @param activations la precisión de las cuentas; `null`, la del motor.
  */
 class LiteRtLanguageModel(
     private val model: File,
     private val cacheDir: File?,
+    private val backend: Backend = Backend.CPU(Runtime.getRuntime().availableProcessors()),
+    private val activations: ActivationDataType? = null,
 ) : LanguageModel {
 
     @Volatile
@@ -73,10 +81,13 @@ class LiteRtLanguageModel(
             val started = System.nanoTime()
             cacheDir?.mkdirs()
             val built = Engine(
-                EngineConfig(model.absolutePath, Backend.CPU(), maxNumTokens = MAX_TOKENS, cacheDir = cacheDir?.absolutePath ?: NO_CACHE),
+                EngineConfig(
+                    model.absolutePath, backend, maxNumTokens = MAX_TOKENS, cacheDir = cacheDir?.absolutePath ?: NO_CACHE,
+                    activationDataType = activations,
+                ),
             )
             built.initialize()
-            Log.i(TAG, "LLM cargado en ${ms(started)} ms (caché de pesos: ${cacheDir?.absolutePath ?: "ninguna"})")
+            Log.i(TAG, "LLM cargado en ${ms(started)} ms en ${backend::class.simpleName} ${activations ?: ""} (caché de pesos: ${cacheDir?.absolutePath ?: "ninguna"})")
             lock.withLock { if (engine == null) engine = built else built.close() }
         }.onFailure { failed = true }
     }
@@ -145,8 +156,11 @@ class LiteRtLanguageModel(
         val line = CompletableDeferred<String>()
         val finished = CompletableDeferred<Unit>()
         val stops = listOfNotNull('\n', stopAt).toCharArray()
+        val started = System.nanoTime()
+        var pieces = 0
         session.generateContentStream(listOf(InputData.Text(request)), object : ResponseCallback {
             override fun onNext(response: String) {
+                if (pieces++ == 0) Log.d(TAG, "primer token a los ${ms(started)} ms")
                 val soFar = synchronized(text) { text.append(response).toString() }
                 if (!singleLine || line.isCompleted) return
                 // El corte que cuenta es el que sigue al texto: una respuesta que
@@ -176,6 +190,7 @@ class LiteRtLanguageModel(
         }
         // Cerrar la sesión con la generación viva es un cierre nativo.
         withTimeoutOrNull(CANCEL_GRACE_MS) { finished.await() }
+        Log.d(TAG, "$pieces trozos en ${ms(started)} ms")
         Log.d(TAG, "generado en bruto: «${synchronized(text) { text.toString() }.replace("\n", "⏎").take(200)}»")
         return result
     }

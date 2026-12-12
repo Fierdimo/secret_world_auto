@@ -31,7 +31,37 @@ object NameMatcher {
     }
 
     /** La misma palabra, con una letra de diferencia o en otro idioma: "castle" es "castillo". */
-    private fun same(a: String, b: String) = a == b || Landmarks.same(a, b) || (b.length >= 5 && Script.editDistance(a, b) <= 1)
+    private fun same(a: String, b: String) =
+        a == b || Landmarks.same(a, b) || (b.length >= 5 && Script.editDistance(a, b) <= 1) || soundsAlike(a, b)
+
+    /**
+     * Dos palabras que suenan igual aunque el reconocedor las escriba distinto:
+     * «boba» por «Popa», «Bocagrande» por «Vocagrande». Se comparan por su
+     * sonido —las consonantes que el oído confunde, iguales—, y solo palabras de
+     * cuatro letras o más: en las cortas, casi todo sonaría a todo.
+     */
+    fun soundsAlike(a: String, b: String): Boolean {
+        if (a.length < 4 || b.length < 4) return false
+        return sound(a) == sound(b)
+    }
+
+    private fun sound(word: String): String = java.text.Normalizer.normalize(word.lowercase(), java.text.Normalizer.Form.NFD)
+        .filter { it in 'a'..'z' || it == 'ñ' }
+        .replace("ll", "y")
+        .replace("qu", "k")
+        .replace("h", "")
+        .map {
+            when (it) {
+                'p', 'v', 'w' -> 'b'
+                'c', 'q', 'g' -> 'k'
+                'z' -> 's'
+                'd' -> 't'
+                'i' -> 'y'
+                else -> it
+            }
+        }
+        .joinToString("")
+        .replace(Regex("(.)\\1+"), "$1")
 
     private fun core(text: String): List<String> =
         java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)

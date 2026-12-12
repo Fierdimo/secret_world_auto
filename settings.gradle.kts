@@ -36,6 +36,10 @@ include(":core:designsystem")
 include(":feature:voice")
 include(":feature:discover")
 include(":feature:parked")
+include(":feature:car")
+
+// Android Auto en un móvil: la app de desarrollo que lleva :feature:car.
+include(":phone")
 
 // Banco de modelos de lenguaje: compara Gemma 3 1B (MediaPipe) con Qwen3 0.6B
 // (LiteRT-LM) sobre el prompt real. No es parte del producto.

@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- La lista de sitios va sobre un mapa (PlaceListMapTemplate). -->
+    <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
+    <!-- Hablarle a la app: el micrófono del coche, o el del teléfono si el coche no lo da. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- «Sícret» con Google Maps delante: escuchar desde detrás exige un servicio
+         en primer plano de tipo micrófono. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+
+    <!-- El reconocedor de voz del sistema: sin esto, Android 11+ no deja verlo. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <application>
+        <!-- Una app de plantillas para Android Auto. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <!-- Lo que se usa por encima de la API 1 (avisos, imagen en la ficha) se
+             comprueba en tiempo de ejecución con carAppApiLevel. -->
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="1" />
+
+        <!-- Categoría «puntos de interés»: la que Google admite para usar
+             conduciendo, y en la que encaja una guía de lo que hay alrededor.
+             Exportado sin permiso porque así lo exige Android Auto: quién puede
+             conectarse lo decide createHostValidator. -->
+        <service
+            android:name="com.secretworld.auto.feature.car.SecretWorldCarAppService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.POI" />
+            </intent-filter>
+        </service>
+
+        <service
+            android:name="com.secretworld.auto.feature.car.ListeningService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+    </application>
+</manifest>
