@@ -12,7 +12,7 @@ import com.google.ai.edge.litertlm.Session
 import com.google.ai.edge.litertlm.SessionConfig
 import com.secretworld.auto.domain.LanguageModel
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -74,7 +74,7 @@ class LiteRtLanguageModel(
     override var failed: Boolean = false
         private set
 
-    suspend fun load(): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun load(): Result<Unit> = withContext(engineThread) {
         if (engine != null) return@withContext Result.success(Unit)
         runCatching {
             require(model.isFile) { "falta ${model.absolutePath}" }
@@ -93,7 +93,7 @@ class LiteRtLanguageModel(
     }
 
     /** Deja el prefijo procesado antes de la primera orden. */
-    suspend fun warm(prefix: String) = withContext(Dispatchers.IO) {
+    suspend fun warm(prefix: String) = withContext(engineThread) {
         val llm = engine ?: return@withContext
         lock.withLock {
             if (!canClone || (base != null && basePrefix == prefix)) return@withLock
@@ -109,7 +109,7 @@ class LiteRtLanguageModel(
     }
 
     override suspend fun complete(prefix: String, request: String, singleLine: Boolean, stopAt: Char?): String =
-        withContext(Dispatchers.IO) {
+        withContext(engineThread) {
             val llm = engine ?: error("el LLM no está cargado")
             lock.withLock {
                 val started = System.nanoTime()
@@ -196,7 +196,7 @@ class LiteRtLanguageModel(
     }
 
     /** Suelta el modelo, después de la generación en curso si la hay. */
-    suspend fun release() = withContext(Dispatchers.IO) {
+    suspend fun release() = withContext(engineThread) {
         lock.withLock {
             runCatching { base?.close() }
             base = null
@@ -209,6 +209,20 @@ class LiteRtLanguageModel(
     private fun ms(since: Long) = (System.nanoTime() - since) / 1_000_000
 
     private companion object {
+        /**
+         * Todo el trabajo del modelo, en un hilo de **prioridad baja**. Con todos
+         * los núcleos para él, preparar las instrucciones (40 s en un Snapdragon
+         * 680) dejaba sin CPU al reconocedor: el micrófono oía y nadie procesaba
+         * «Sícret». Los hilos del motor nacen de este y heredan su prioridad: el
+         * modelo usa lo que la voz deja libre, y la voz va primero.
+         */
+        val engineThread = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
+            Thread({
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
+                task.run()
+            }, "sw-llm")
+        }.asCoroutineDispatcher()
+
         const val TAG = "SWVoiceLlm"
         /**
          * Prefijo, lugares, conversación reciente, frase y respuesta. Con 1024

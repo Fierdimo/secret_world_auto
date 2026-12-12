@@ -62,6 +62,8 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.lifecycleScope
 import com.secretworld.auto.core.data.CatalogueRepository
+import com.secretworld.auto.core.data.SavedItineraries
+import com.secretworld.auto.core.data.TravellerProfiles
 import com.secretworld.auto.core.data.DeviceIdentity
 import com.secretworld.auto.core.data.PlaceImages
 import com.secretworld.auto.core.data.SecretWorldApi

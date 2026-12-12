@@ -607,6 +607,30 @@ object Phrasebook {
         )
     }
 
+    /**
+     * Los guardados, de viva voz: conduciendo no se lee una lista. Cada uno por
+     * su primera parada, que es como se recuerda, y la pregunta de cuál.
+     */
+    fun savedItineraries(c: Context, saved: List<SavedItinerary>): String {
+        val names = saved.take(MAX_SAVED_SPOKEN).map { item ->
+            val first = shortName(item.proposal.stops.first())
+            val count = item.proposal.stops.size
+            c.say(
+                en = "the one starting at $first, $count ${if (count == 1) "stop" else "stops"}",
+                es = "el que empieza en $first, de $count ${if (count == 1) "parada" else "paradas"}",
+                it = "quello che parte da $first, di $count ${if (count == 1) "tappa" else "tappe"}",
+            )
+        }
+        return c.say(
+            en = "You have ${saved.size} saved: ${joined(c, names)}. Which one shall we start?",
+            es = "Tienes ${saved.size} guardados: ${joined(c, names)}. ¿Cuál empezamos?",
+            it = "Ne hai ${saved.size} salvati: ${joined(c, names)}. Quale iniziamo?",
+        )
+    }
+
+    /** Más de estos no se recuerdan al oírlos. */
+    private const val MAX_SAVED_SPOKEN = 3
+
     fun itineraryDeleted(c: Context): String = c.say(en = "Deleted.", es = "Borrado.", it = "Cancellato.")
 
     fun noSavedItinerary(c: Context): String = c.say(

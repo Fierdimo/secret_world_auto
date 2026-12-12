@@ -121,6 +121,42 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     private var offerTimeout: Job? = null
     private var started = false
 
+    private val itineraries = CarItineraries(
+        context, scope, catalogue, language, memory,
+        here = { state.value.position },
+        around = { (_nearby.value + around).distinctBy { it.id } },
+        voice = object : CarItineraries.Voice {
+            override fun say(text: String, then: (() -> Unit)?) {
+                narration.say(text) { then?.let { scope.launch { it() } } }
+            }
+
+            override fun ask(text: String) {
+                this@CarCompanion.ask(text)
+            }
+
+            override fun navigate(place: Place) {
+                actions?.navigate(place)
+            }
+
+            override fun search(query: String) {
+                actions?.search(query)
+            }
+
+            override fun narrate(place: Place) = listen(place)
+        },
+    )
+
+    /** El itinerario en pantalla: la propuesta o el recorrido en marcha. */
+    val itinerary: StateFlow<CarItineraries.View?> get() = itineraries.view
+
+    /** Los guardados, mientras se elige uno. */
+    val savedItineraries get() = itineraries.library
+
+    fun startItinerary() = itineraries.startShown()
+    fun nextStop() = itineraries.nextStop()
+    fun startSaved(index: Int) = itineraries.startSaved(index)
+    fun closeItinerary() = itineraries.dismissed()
+
     fun start() {
         if (started) return
         started = true
@@ -136,6 +172,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     }
 
     fun release() {
+        itineraries.release()
         vehicle.stop()
         narration.release()
         model?.release()
@@ -182,6 +219,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
     fun listen(place: Place) {
         memory.focusOn(place)
+        itineraries.heard(place)
         narration.listen(place)
     }
 
@@ -220,6 +258,20 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             else -> false
         }
         val started = SystemClock.elapsedRealtime()
+        // Antes que como una orden suelta, puede ser la respuesta a algo del
+        // itinerario: "el segundo" con los guardados delante, "sí" a seguir.
+        // Un sí o un no justo después de un aviso u ofrecimiento contesta a eso.
+        val grammarSays = understood.firstOrNull()?.command
+        val answersOffer = (offered != null || _offer.value != null) &&
+            (grammarSays == VoiceCommand.Yes || grammarSays == VoiceCommand.No)
+        if (!answersOffer) {
+            val c = Phrasebook.Context(state.value.position, _nearby.value, memory, language)
+            itineraries.hear(order, grammarSays, c)?.let { reply ->
+                Log.i(TAG, "«$order» → itinerario · «$reply»")
+                if (reply.isNotEmpty()) memory.remember(order, reply)
+                return
+            }
+        }
         val resolution = if (Ambiguity.of(order)) {
             resolver.resolve(order, candidates, memory)
         } else {
@@ -238,6 +290,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     private fun obey(resolution: Resolution, c: Phrasebook.Context): String {
         val said = resolution.reply
         val passing = _offer.value
+        itineraries.obey(resolution.command, c)?.let { return it }
         return when (val command = resolution.command) {
             is VoiceCommand.TellMeAbout -> tell(command.place, c, said)
 
@@ -335,20 +388,14 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
                 ),
             )
 
+            // Los atiende [itineraries], arriba.
             is VoiceCommand.PlanItinerary,
             VoiceCommand.StartItinerary,
             VoiceCommand.ShowItineraries,
             is VoiceCommand.AddToItinerary,
             VoiceCommand.BuildItinerary,
-            -> say(
-                language.say(
-                    en = "Itineraries aren't in the car yet.",
-                    es = "Los itinerarios aún no están en el coche.",
-                    it = "Gli itinerari non sono ancora in auto.",
-                ),
-            )
-
-            VoiceCommand.ForgetProfile -> say(Phrasebook.profileForgotten(c))
+            VoiceCommand.ForgetProfile,
+            -> ""
 
             is VoiceCommand.Clarify -> ask(command.question)
 
@@ -401,6 +448,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         }
         val last = anchor
         if (last == null || state.position.distanceTo(last) > NEAR_REFRESH_METERS) reorder(state)
+        itineraries.onMove(state.position)
         checkPassingBy(state)
     }
 
@@ -418,9 +466,11 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         val now = SystemClock.elapsedRealtime()
         if (!CarSettings.passingCues(context).value) return
         if (now - lastCueAt < PASSING_GAP_MS) return
-        if (_offer.value != null) return
+        if (_offer.value != null || itineraries.waiting) return
         if (narration.silent.value || narration.state.value !is NarrationController.State.Idle) return
-        val cue = passingBy.next(state, around, cued) ?: return
+        // La parada del itinerario ya se ofrece al llegar.
+        val stop = itineraries.currentStop?.id
+        val cue = passingBy.next(state, around.filter { it.id != stop }, cued) ?: return
         cued += cue.place.id
         val text = catalogue.textFor(cue.place, language)
         if (text.isNullOrBlank()) return

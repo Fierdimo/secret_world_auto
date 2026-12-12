@@ -1,4 +1,4 @@
-package com.secretworld.auto
+package com.secretworld.auto.core.data
 
 import android.content.Context
 import com.secretworld.auto.domain.Coordinates

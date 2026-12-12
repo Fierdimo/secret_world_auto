@@ -14,4 +14,14 @@
     <string name="car_talk">Hablar</string>
     <string name="car_listening_channel">Escucha</string>
     <string name="car_listening_note">Atento a «Sícret» mientras conduces.</string>
+    <string name="car_itinerary">Itinerario</string>
+    <string name="car_saved">Mis itinerarios</string>
+    <string name="car_start">Empezar</string>
+    <string name="car_next">Siguiente parada</string>
+    <string name="car_now">Ahora</string>
+    <string name="car_lunch">Luego a comer</string>
+    <plurals name="car_stops">
+        <item quantity="one">%d parada</item>
+        <item quantity="other">%d paradas</item>
+    </plurals>
 </resources>

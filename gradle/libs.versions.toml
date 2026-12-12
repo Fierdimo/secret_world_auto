@@ -54,7 +54,6 @@ pleos-navihelper = { module = "ai.pleos.playground:NaviHelper", version.ref = "p
 pleos-tts = { module = "ai.pleos.playground:TextToSpeech", version.ref = "pleosSpeech" }
 pleos-stt = { module = "ai.pleos.playground:SpeechToText", version.ref = "pleosSpeech" }
 androidx-car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
-androidx-car-app-projected = { module = "androidx.car.app:app-projected", version.ref = "carApp" }
 coil = { module = "io.coil-kt.coil3:coil", version.ref = "coil" }
 
 [plugins]

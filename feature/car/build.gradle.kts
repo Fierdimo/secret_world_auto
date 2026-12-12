@@ -21,8 +21,6 @@ dependencies {
     // La pantalla del teléfono enseña y lanza la descarga de Gemma 4.
     api(project(":feature:voice"))
     implementation(libs.androidx.car.app)
-    // El micrófono del coche (CarAudioRecord) en Android Auto.
-    implementation(libs.androidx.car.app.projected)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.kotlinx.coroutines.core)

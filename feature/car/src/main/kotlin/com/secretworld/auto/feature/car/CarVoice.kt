@@ -9,7 +9,6 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
 import androidx.car.app.CarContext
-import androidx.car.app.media.CarAudioRecord
 import com.secretworld.auto.domain.VoiceLanguage
 import com.secretworld.auto.feature.voice.ModelCatalog
 import com.secretworld.auto.feature.voice.ModelStore
@@ -27,13 +26,8 @@ import java.util.Locale
  * Es la misma escucha de Pleos ([OnDeviceVoiceInput]): un detector de voz corta
  * cada frase, el reconocedor del teléfono la escribe sin red y solo se atiende
  * la que empieza por la palabra de activación ([com.secretworld.auto.domain.WakeWord]).
- * Lo único distinto es **de dónde sale el audio**: del micrófono del coche
- * ([CarAudioRecord], API 5 del coche), que es el que oye al conductor. Con un
- * coche más antiguo, del teléfono.
- *
- * Android Auto solo da el micrófono del coche a la app que está en pantalla:
- * se vigila mientras Secret World se ve ([watch]) y se para al salir ([unwatch]).
- * Con el navegador delante, por ahora, se le habla tocando el micrófono.
+ * El audio sale del micrófono del teléfono, con Secret World en pantalla
+ * ([watch]) o detrás, con el navegador delante, gracias a [ListeningService].
  *
  * Mientras los modelos de escucha no están —la primera vez se instalan desde el
  * propio APK, unos segundos—, el micrófono de la pantalla usa el reconocedor del
@@ -47,9 +41,13 @@ class CarVoice(
 
     private val models = ModelStore(carContext)
 
-    private val input = OnDeviceVoiceInput(carContext, models, language).apply {
-        externalMic = ::carMic
-    }
+    /**
+     * Siempre con el micrófono del teléfono. El del coche (CarAudioRecord) es
+     * para una frase tras tocar un botón: mientras está abierto, Android Auto
+     * tapa la pantalla con su burbuja de «escuchando», y abierto todo el viaje
+     * la app parecía colgada. Además, en el simulador llegaba casi sin señal.
+     */
+    private val input = OnDeviceVoiceInput(carContext, models, language)
 
     /** Lo oído, en todas sus lecturas. Una lista vacía es la palabra a secas. */
     var onHeard: (List<String>) -> Unit = {}
@@ -93,9 +91,9 @@ class CarVoice(
     }
 
     /**
-     * Secret World está en pantalla: se vigila con el micrófono del coche. Se
-     * llama al conectar, así que es también cuando se puede arrancar el
-     * servicio que deja seguir oyendo desde detrás.
+     * Secret World está en pantalla: se vigila. Se llama al conectar, así que es
+     * también cuando se puede arrancar el servicio que deja seguir oyendo desde
+     * detrás.
      */
     fun watch() {
         visible = true
@@ -105,8 +103,8 @@ class CarVoice(
     }
 
     /**
-     * Secret World deja la pantalla —Google Maps delante—: se sigue vigilando,
-     * con el micrófono del teléfono, si el servicio lo permite. Si no, se suelta.
+     * Secret World deja la pantalla —Google Maps delante—: se sigue vigilando si
+     * el servicio lo permite. Si no, se suelta.
      */
     fun unwatch() {
         visible = false
@@ -141,33 +139,6 @@ class CarVoice(
         stopRecognizer()
         input.release()
         ListeningService.stop(carContext)
-    }
-
-    /** El micrófono del coche, o `null` para usar el del teléfono. */
-    private fun carMic(): OnDeviceVoiceInput.Mic? {
-        // Con la app detrás, el coche no le da su micrófono: el del teléfono.
-        if (!visible || carContext.carAppApiLevel < CAR_AUDIO_API) return null
-        val record = CarAudioRecord.create(carContext)
-        record.startRecording()
-        return object : OnDeviceVoiceInput.Mic {
-            override val name = "coche"
-            private val bytes = ByteArray(CarAudioRecord.AUDIO_CONTENT_BUFFER_SIZE)
-
-            override fun read(pcm: ShortArray): Int {
-                val want = minOf(bytes.size, pcm.size * 2)
-                val n = record.read(bytes, 0, want)
-                if (n <= 0) return n
-                // PCM de 16 bits, little-endian.
-                for (i in 0 until n / 2) {
-                    pcm[i] = ((bytes[2 * i].toInt() and 0xFF) or (bytes[2 * i + 1].toInt() shl 8)).toShort()
-                }
-                return n / 2
-            }
-
-            override fun close() {
-                runCatching { record.stopRecording() }
-            }
-        }
     }
 
     /** Sin modelos todavía: una frase con el reconocedor del sistema. */
@@ -217,9 +188,6 @@ class CarVoice(
 
     private companion object {
         const val TAG = "SWCarVoice"
-
-        /** El micrófono del coche, desde la API 5. */
-        const val CAR_AUDIO_API = 5
 
         const val MAX_READINGS = 5
     }

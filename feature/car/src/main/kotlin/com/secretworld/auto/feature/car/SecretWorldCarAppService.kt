@@ -19,6 +19,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.secretworld.auto.domain.Place
 import com.secretworld.auto.feature.voice.NarrationController
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** La puerta de entrada de Android Auto. */
@@ -44,6 +46,11 @@ class SecretWorldSession : Session() {
     private lateinit var companion: CarCompanion
     private lateinit var images: CarImages
     private lateinit var voice: CarVoice
+
+    private var itineraryScreen: ItineraryScreen? = null
+    private var savedScreen: SavedItinerariesScreen? = null
+
+    private fun screens() = carContext.getCarService(ScreenManager::class.java)
 
     /** Si la app ya estuvo en pantalla y se fue: volver a ella es para hablarle. */
     private var left = false
@@ -83,6 +90,34 @@ class SecretWorldSession : Session() {
         }
         if (voice.hasPermission) voice.prepare()
         lifecycleScope.launch { companion.offer.collect { it?.let(::offer) } }
+        // El itinerario y los guardados aparecen y se van con la conversación.
+        lifecycleScope.launch {
+            // Por el valor entero, no solo si lo hay: si se cerró con «atrás» en
+            // pleno recorrido, vuelve a la vista al pasar a la siguiente parada.
+            companion.itinerary.collect { view ->
+                val gone = itineraryScreen?.lifecycle?.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED
+                if (view != null) {
+                    if (itineraryScreen == null || gone) {
+                        itineraryScreen = ItineraryScreen(carContext, companion, images, ::talk).also(screens()::push)
+                    }
+                } else {
+                    itineraryScreen?.let { it.closing = true; it.finish() }
+                    itineraryScreen = null
+                }
+            }
+        }
+        lifecycleScope.launch {
+            companion.savedItineraries.map { it != null }.distinctUntilChanged().collect { shown ->
+                if (shown) {
+                    if (savedScreen == null) {
+                        savedScreen = SavedItinerariesScreen(carContext, companion, ::talk).also(screens()::push)
+                    }
+                } else {
+                    savedScreen?.let { it.closing = true; it.finish() }
+                    savedScreen = null
+                }
+            }
+        }
         companion.actions = object : CarCompanion.Actions {
             override fun show(place: Place) {
                 val screens = carContext.getCarService(ScreenManager::class.java)

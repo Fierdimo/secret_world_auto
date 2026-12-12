@@ -55,4 +55,14 @@ class ItineraryLibraryTest {
         narrationSeconds = 60,
         languages = setOf(VoiceLanguage.SPANISH),
     )
+
+    @Test
+    fun `los guardados se dicen por su primera parada`() {
+        val c = Phrasebook.Context(Coordinates(10.4, -75.5), emptyList(), ConversationMemory(), VoiceLanguage.SPANISH)
+        val said = Phrasebook.savedItineraries(c, two)
+        assert("2 guardados" in said) { said }
+        assert("Museo del Oro, de 2 paradas" in said) { said }
+        assert("Castillo de San Felipe" in said) { said }
+        assert(said.endsWith("¿Cuál empezamos?")) { said }
+    }
 }

@@ -36,12 +36,12 @@ internal object CarNavigation {
 
 /** El micrófono, arriba a la derecha en todas las pantallas. */
 internal fun micStrip(carContext: CarContext, talk: () -> Unit): ActionStrip =
-    ActionStrip.Builder()
-        .addAction(
-            Action.Builder()
-                .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_mic)).build())
-                .setTitle(carContext.getString(R.string.car_talk))
-                .setOnClickListener(talk)
-                .build(),
-        )
+    ActionStrip.Builder().addAction(micAction(carContext, talk)).build()
+
+/** El botón de hablar, para juntarlo con otros en una barra. */
+internal fun micAction(carContext: CarContext, talk: () -> Unit): Action =
+    Action.Builder()
+        .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_mic)).build())
+        .setTitle(carContext.getString(R.string.car_talk))
+        .setOnClickListener(talk)
         .build()
