@@ -3,5 +3,18 @@
     <string name="app_name" translatable="false">Secret World</string>
     <string name="phone_ready">Connect your phone to Android Auto and open Secret World on the car screen.</string>
     <string name="phone_location">Secret World needs your location and microphone to tell you about the places around you and hear what you ask.</string>
-    <string name="phone_allow">Allow location</string>
+    <string name="phone_allow">Allow</string>
+    <string name="settings_voice">Voice</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_phone">The phone\'s</string>
+    <string name="settings_understanding">Understand difficult sentences</string>
+    <string name="settings_understanding_missing">Gemma 4, on the phone. A %1$s GB download, best over Wi-Fi.</string>
+    <string name="settings_understanding_downloading">Downloading… %1$d%%</string>
+    <string name="settings_understanding_installed">Gemma 4 is on the phone.</string>
+    <string name="settings_understanding_failed">The download stopped. It resumes where it left off.</string>
+    <string name="settings_download">Download</string>
+    <string name="settings_retry">Retry</string>
+    <string name="settings_trip">On the road</string>
+    <string name="settings_passing">Passing cues</string>
+    <string name="settings_passing_detail">Tells you what\'s on each side as you drive.</string>
 </resources>

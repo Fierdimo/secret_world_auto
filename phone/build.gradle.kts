@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
 }
 
 // La app de desarrollo de Android Auto: un móvil con :feature:car. En el
@@ -15,6 +16,10 @@ android {
         targetSdk = libs.versions.compileSdk.get().toInt()
         versionCode = 1
         versionName = "0.1.0-androidauto"
+    }
+
+    buildFeatures {
+        compose = true
     }
 
     buildTypes {
@@ -52,4 +57,9 @@ tasks.named("preBuild") { dependsOn(syncVoiceAssets) }
 
 dependencies {
     implementation(project(":feature:car"))
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
 }

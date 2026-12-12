@@ -2,5 +2,18 @@
 <resources>
     <string name="phone_ready">Conecta el móvil a Android Auto y abre Secret World en la pantalla del coche.</string>
     <string name="phone_location">Secret World necesita tu ubicación y el micrófono para contarte lo que hay a tu alrededor y oír lo que le pides.</string>
-    <string name="phone_allow">Permitir ubicación</string>
+    <string name="phone_allow">Permitir</string>
+    <string name="settings_voice">Voz</string>
+    <string name="settings_language">Idioma</string>
+    <string name="settings_language_phone">El del teléfono</string>
+    <string name="settings_understanding">Entender frases difíciles</string>
+    <string name="settings_understanding_missing">Gemma 4, en el teléfono. Descarga de %1$s GB, mejor con wifi.</string>
+    <string name="settings_understanding_downloading">Descargando… %1$d %%</string>
+    <string name="settings_understanding_installed">Gemma 4 está en el teléfono.</string>
+    <string name="settings_understanding_failed">La descarga se detuvo. Sigue donde se quedó.</string>
+    <string name="settings_download">Descargar</string>
+    <string name="settings_retry">Reintentar</string>
+    <string name="settings_trip">Durante el viaje</string>
+    <string name="settings_passing">Avisos al pasar</string>
+    <string name="settings_passing_detail">Te cuenta qué hay a cada lado mientras conduces.</string>
 </resources>

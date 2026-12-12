@@ -37,6 +37,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -124,9 +126,12 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         started = true
         vehicle.start()
         scope.launch { vehicle.state.collect(::onMove) }
-        // El modelo, cuando esté en el teléfono: ya instalado, o al acabar de bajarse.
+        // El modelo, cuando esté en el teléfono —ya instalado, o al acabar de
+        // bajarse— y el conductor quiera usarlo. Si lo apaga, se suelta.
         scope.launch {
-            Gemma4Download.state(context).collect { if (it == Gemma4Download.State.Installed) attachModel() }
+            combine(Gemma4Download.state(context), CarSettings.understanding(context)) { download, on ->
+                on && download == Gemma4Download.State.Installed
+            }.distinctUntilChanged().collect { use -> if (use) attachModel() else detachModel() }
         }
     }
 
@@ -162,6 +167,15 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
                 }
                 .onFailure { Log.w(TAG, "modelo ${gemma.name} no disponible: $it") }
         }
+    }
+
+    /** Sin el modelo: la gramática sola, y el proceso de Gemma 4 libera su memoria. */
+    private fun detachModel() {
+        val gemma = model ?: return
+        model = null
+        resolver = LayeredIntentResolver(grammar, null)
+        gemma.release()
+        Log.i(TAG, "modelo apagado desde los ajustes")
     }
 
     fun textFor(place: Place): String? = catalogue.textFor(place, language)
@@ -315,9 +329,9 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
             is VoiceCommand.SwitchLanguage -> say(
                 language.say(
-                    en = "In the car I speak the phone's language.",
-                    es = "En el coche hablo el idioma del teléfono.",
-                    it = "In auto parlo la lingua del telefono.",
+                    en = "The language is chosen in the phone's settings.",
+                    es = "El idioma se elige en los ajustes del teléfono.",
+                    it = "La lingua si sceglie nelle impostazioni del telefono.",
                 ),
             )
 
@@ -402,6 +416,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
      */
     private fun checkPassingBy(state: VehicleState) {
         val now = SystemClock.elapsedRealtime()
+        if (!CarSettings.passingCues(context).value) return
         if (now - lastCueAt < PASSING_GAP_MS) return
         if (_offer.value != null) return
         if (narration.silent.value || narration.state.value !is NarrationController.State.Idle) return

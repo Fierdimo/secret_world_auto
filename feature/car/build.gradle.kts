@@ -18,7 +18,8 @@ dependencies {
     implementation(project(":core:domain"))
     implementation(project(":core:data"))
     implementation(project(":core:platform"))
-    implementation(project(":feature:voice"))
+    // La pantalla del teléfono enseña y lanza la descarga de Gemma 4.
+    api(project(":feature:voice"))
     implementation(libs.androidx.car.app)
     // El micrófono del coche (CarAudioRecord) en Android Auto.
     implementation(libs.androidx.car.app.projected)
