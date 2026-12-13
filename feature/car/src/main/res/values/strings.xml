@@ -25,4 +25,6 @@
         <item quantity="one">%d stop</item>
         <item quantity="other">%d stops</item>
     </plurals>
+    <string name="car_map_credit" translatable="false">© OpenStreetMap</string>
+    <string name="car_recenter">Show all</string>
 </resources>

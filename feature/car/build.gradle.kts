@@ -27,4 +27,6 @@ dependencies {
     implementation(libs.coil)
     implementation(libs.coil.network)
     implementation(libs.okhttp)
+    // El mapa propio del itinerario: OpenStreetMap con MapLibre, como en Pleos.
+    implementation(libs.maplibre)
 }

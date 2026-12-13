@@ -56,7 +56,7 @@ import java.util.Locale
 /**
  * El móvil: pide la ubicación y el micrófono, más cómodo aquí que en Android
  * Auto, y guarda los ajustes que obedece el coche. Con Android Auto conectado,
- * abrir la app es abrirla en el coche.
+ * abrirla la trae también a la pantalla del coche.
  */
 class PhoneActivity : ComponentActivity() {
 
@@ -81,11 +81,10 @@ class PhoneActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // Es lo que pasa con «Hey Google, abre Secret World» durante el viaje.
-        if (CarLaunch.bringToCar(this)) {
-            moveTaskToBack(true)
-            return
-        }
+        // Con Android Auto conectado, abrirla la trae también a la pantalla del
+        // coche: es lo que pasa con «Hey Google, abre Secret World» en el viaje.
+        // El teléfono no se esconde: los ajustes tienen que poder abrirse siempre.
+        CarLaunch.bringToCar(this)
         permitted = hasPermissions()
     }
 

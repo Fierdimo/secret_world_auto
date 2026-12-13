@@ -57,6 +57,7 @@ class CarImages(private val context: Context, private val scope: CoroutineScope,
         .build()
 
     private val icons = mutableMapOf<String, CarIcon>()
+    private val bitmaps = mutableMapOf<String, Bitmap>()
     private val asked = mutableSetOf<String>()
     private val _loaded = MutableStateFlow(0)
 
@@ -65,6 +66,9 @@ class CarImages(private val context: Context, private val scope: CoroutineScope,
 
     fun icon(place: Place): CarIcon? = synchronized(icons) { icons[place.id] }
 
+    /** La misma foto, para pintarla en el mapa propio. */
+    fun bitmap(place: Place): Bitmap? = synchronized(icons) { bitmaps[place.id] }
+
     /** Pide las fotos de [places] que falten. */
     fun request(places: List<Place>) {
         places.filter { asked.add(it.id) }.forEach { place ->
@@ -72,7 +76,10 @@ class CarImages(private val context: Context, private val scope: CoroutineScope,
                 val url = place.imageUrl ?: runCatching { finder.find(place, language) }.getOrNull() ?: return@launch
                 val bitmap = load(url) ?: return@launch
                 val icon = CarIcon.Builder(IconCompat.createWithBitmap(bitmap)).build()
-                synchronized(icons) { icons[place.id] = icon }
+                synchronized(icons) {
+                    icons[place.id] = icon
+                    bitmaps[place.id] = bitmap
+                }
                 _loaded.update { it + 1 }
             }
         }

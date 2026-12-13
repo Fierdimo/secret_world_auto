@@ -24,4 +24,5 @@
         <item quantity="one">%d parada</item>
         <item quantity="other">%d paradas</item>
     </plurals>
+    <string name="car_recenter">Ver todo</string>
 </resources>

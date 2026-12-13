@@ -145,6 +145,11 @@ class SecretWorldSession : Session() {
     }
 
     /** Traída desde el teléfono («Hey Google, abre Secret World»): a escuchar. */
+    // Día o noche: el mapa propio se pinta con los colores que tocan.
+    override fun onCarConfigurationChanged(newConfiguration: android.content.res.Configuration) {
+        itineraryScreen?.onCarConfigurationChanged()
+    }
+
     override fun onNewIntent(intent: Intent) {
         android.util.Log.i("SWCar", "abierta de nuevo: $intent")
         if (intent.getBooleanExtra(CarLaunch.EXTRA_LISTEN, false) && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) listen()

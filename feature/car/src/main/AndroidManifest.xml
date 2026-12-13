@@ -5,8 +5,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
-    <!-- La lista de sitios va sobre un mapa (PlaceListMapTemplate). -->
+    <!-- La lista de sitios va sobre un mapa (PlaceListMapTemplate y MapWithContentTemplate). -->
     <uses-permission android:name="androidx.car.app.MAP_TEMPLATES" />
+    <!-- El itinerario va sobre un mapa propio, el de OpenStreetMap: se pinta en la
+         superficie que da el coche (MapWithContentTemplate). -->
+    <uses-permission android:name="androidx.car.app.ACCESS_SURFACE" />
     <!-- Hablarle a la app: el micrófono del coche, o el del teléfono si el coche no lo da. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- «Sícret» con Google Maps delante: escuchar desde detrás exige un servicio

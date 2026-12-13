@@ -24,4 +24,5 @@
         <item quantity="one">%d tappa</item>
         <item quantity="other">%d tappe</item>
     </plurals>
+    <string name="car_recenter">Vedi tutto</string>
 </resources>
