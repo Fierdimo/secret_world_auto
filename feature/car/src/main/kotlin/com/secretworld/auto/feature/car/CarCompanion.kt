@@ -76,6 +76,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     interface Actions {
         fun show(place: Place)
         fun navigate(place: Place)
+        fun route(stops: List<Place>)
         fun search(query: String)
         fun listenAgain()
     }
@@ -136,6 +137,10 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
             override fun navigate(place: Place) {
                 actions?.navigate(place)
+            }
+
+            override fun route(stops: List<Place>) {
+                actions?.route(stops)
             }
 
             override fun search(query: String) {

@@ -63,6 +63,9 @@ class CarItineraries internal constructor(
         fun ask(text: String)
 
         fun navigate(place: Place)
+
+        /** Todas las paradas que quedan, en orden, al navegador. */
+        fun route(stops: List<Place>)
         fun search(query: String)
         fun narrate(place: Place)
     }
@@ -297,7 +300,7 @@ class CarItineraries internal constructor(
             // El viaje en una frase, y después el navegador: dos voces a la vez no
             // se entienden, así que la ruta se le pasa al terminar de hablar.
             val reply = Phrasebook.itineraryStarted(c, step.proposal.stops, step.proposal.minutes, onTheWay(first, step.proposal.stops))
-            voice.say(reply) { voice.navigate(first) }
+            voice.say(reply) { voice.route(step.proposal.stops) }
             reply
         }
         is ItineraryConversation.Step.Shelved -> {
@@ -505,7 +508,7 @@ class CarItineraries internal constructor(
         plan?.let { _view.value = View(it, next) }
         // Como al empezar: primero qué viene y qué hay de camino, luego la ruta.
         val reply = Phrasebook.nextStop(c, next.current, next.isLast, onTheWay(next.current, next.stops))
-        voice.say(reply) { voice.navigate(next.current) }
+        voice.say(reply) { voice.route(next.stops.drop(next.index)) }
         return reply
     }
 

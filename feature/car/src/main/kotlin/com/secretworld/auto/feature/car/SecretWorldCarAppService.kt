@@ -141,6 +141,7 @@ class SecretWorldSession : Session() {
             }
 
             override fun navigate(place: Place) = CarNavigation.to(carContext, place)
+            override fun route(stops: List<Place>) = CarNavigation.route(carContext, stops)
             override fun search(query: String) = CarNavigation.search(carContext, query)
             override fun listenAgain() = listen()
         }
