@@ -18,7 +18,6 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.secretworld.auto.domain.Place
-import com.secretworld.auto.feature.voice.NarrationController
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -43,9 +42,11 @@ class SecretWorldCarAppService : CarAppService() {
 /** Una conexión con el coche: dura lo que dura el viaje. */
 class SecretWorldSession : Session() {
 
-    private lateinit var companion: CarCompanion
+    /** El viaje: sigue aunque esta pantalla se cierre al pasarle la ruta al navegador. */
+    private lateinit var trip: CarTrip
+    private val companion get() = trip.companion
+    private val voice get() = trip.voice
     private lateinit var images: CarImages
-    private lateinit var voice: CarVoice
 
     private var itineraryScreen: ItineraryScreen? = null
 
@@ -61,7 +62,7 @@ class SecretWorldSession : Session() {
     override fun onCreateScreen(intent: Intent): Screen {
         android.util.Log.i("SWCar", "API del coche ${carContext.carAppApiLevel}")
         CarLaunch.connected = true
-        companion = CarCompanion(carContext, lifecycleScope)
+        trip = CarTrip.obtain(carContext).also { it.attach() }
         images = CarImages(carContext, lifecycleScope, companion.language)
         if (carContext.carAppApiLevel >= OWN_MAP_API) map = CarMap(carContext, images).also { it.attach() }
         // Arriba a la derecha, como en Pleos: los itinerarios guardados y los ajustes.
@@ -73,11 +74,6 @@ class SecretWorldSession : Session() {
                 screens().push(CarSettingsScreen(carContext))
             },
         )
-        voice = CarVoice(carContext, companion.language, lifecycleScope)
-        voice.onHeard = { readings ->
-            companion.interrupt()
-            if (readings.isEmpty()) companion.wake() else lifecycleScope.launch { companion.hear(readings) }
-        }
         // Solo la app en pantalla tiene el micrófono del coche: se vigila mientras se ve.
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
@@ -93,17 +89,10 @@ class SecretWorldSession : Session() {
                 voice.unwatch()
             }
             override fun onDestroy(owner: LifecycleOwner) {
-                CarLaunch.connected = false
-                voice.release()
-                companion.release()
                 map?.detach()
+                trip.detach()
             }
         })
-        lifecycleScope.launch {
-            companion.narration.state.collect { voice.speaking(it !is NarrationController.State.Idle) }
-        }
-        if (voice.hasPermission) voice.prepare()
-        listenToDebugPhrases()
         lifecycleScope.launch { companion.offer.collect { it?.let(::offer) } }
         // El itinerario y los guardados aparecen y se van con la conversación.
         lifecycleScope.launch {
@@ -140,8 +129,13 @@ class SecretWorldSession : Session() {
                 screens.push(PlaceScreen(carContext, companion, images, place, ::talk))
             }
 
-            override fun navigate(place: Place) = CarNavigation.to(carContext, place)
-            override fun route(stops: List<Place>) = CarNavigation.route(carContext, stops)
+            override fun navigate(place: Place) {
+                CarNavigation.to(carContext, place)
+            }
+
+            override fun route(stops: List<Place>) {
+                CarNavigation.route(carContext, stops)
+            }
             override fun search(query: String) = CarNavigation.search(carContext, query)
             override fun listenAgain() = listen()
         }
@@ -165,29 +159,6 @@ class SecretWorldSession : Session() {
     override fun onCarConfigurationChanged(newConfiguration: android.content.res.Configuration) {
         android.util.Log.i("SWCar", "configuración del coche: modo oscuro ${carContext.isDarkMode}")
         map?.refresh()
-    }
-
-    /**
-     * Solo en compilaciones de pruebas: una frase escrita por adb llega como si se
-     * hubiera dicho. Para probar pantallas y conversaciones sin hablar:
-     * `adb shell am broadcast -a com.secretworld.auto.DEBUG_HEAR -p <paquete> --es text "…"`.
-     */
-    private fun listenToDebugPhrases() {
-        if (carContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
-        val receiver = object : android.content.BroadcastReceiver() {
-            override fun onReceive(context: android.content.Context, intent: Intent) {
-                val text = intent.getStringExtra("text")?.takeIf { it.isNotBlank() } ?: return
-                android.util.Log.i("SWCar", "frase de prueba: $text")
-                companion.interrupt()
-                lifecycleScope.launch { companion.hear(listOf(text)) }
-            }
-        }
-        androidx.core.content.ContextCompat.registerReceiver(
-            carContext, receiver, android.content.IntentFilter(DEBUG_HEAR), androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
-        )
-        lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onDestroy(owner: LifecycleOwner) = carContext.unregisterReceiver(receiver)
-        })
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -251,4 +222,3 @@ class SecretWorldSession : Session() {
     }
 }
 
-private const val DEBUG_HEAR = "com.secretworld.auto.DEBUG_HEAR"

@@ -1,6 +1,7 @@
 package com.secretworld.auto.feature.car
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -8,7 +9,6 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.util.Log
-import androidx.car.app.CarContext
 import com.secretworld.auto.domain.VoiceLanguage
 import com.secretworld.auto.feature.voice.ModelCatalog
 import com.secretworld.auto.feature.voice.ModelStore
@@ -34,10 +34,13 @@ import java.util.Locale
  * sistema, el del asistente de Google.
  */
 class CarVoice(
-    private val carContext: CarContext,
+    context: Context,
     private val language: VoiceLanguage,
     private val scope: CoroutineScope,
 ) {
+
+    // La de la app, no la de la pantalla: la escucha sigue con la app cerrada en el coche.
+    private val carContext = context.applicationContext
 
     private val models = ModelStore(carContext)
 
