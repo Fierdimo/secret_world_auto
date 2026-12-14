@@ -65,7 +65,7 @@ class ItineraryScreen internal constructor(
             // Tocar una parada en el mapa abre su ficha.
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    own.onPinClick = { place -> screenManager.push(PlaceScreen(carContext, companion, images, place, talk)) }
+                    own.onPinClick = { place -> screenManager.push(PlaceScreen(carContext, companion, images, place, talk, map)) }
                     try { kotlinx.coroutines.awaitCancellation() } finally { own.onPinClick = null }
                 }
             }
@@ -192,7 +192,7 @@ class ItineraryScreen internal constructor(
                     }
                     val row = Row.Builder()
                         .setTitle("${index + 1}. ${stop.name}")
-                        .setOnClickListener { screen.screenManager.push(PlaceScreen(carContext, companion, images, stop, talk)) }
+                        .setOnClickListener { screen.screenManager.push(PlaceScreen(carContext, companion, images, stop, talk, map)) }
                     if (text.isNotEmpty()) row.addText(text)
                     list.addItem(row.build())
                 }
@@ -276,7 +276,7 @@ class ItineraryScreen internal constructor(
                         )
                         .build(),
                 )
-                .setOnClickListener { screenManager.push(PlaceScreen(carContext, companion, images, stop, talk)) }
+                .setOnClickListener { screenManager.push(PlaceScreen(carContext, companion, images, stop, talk, map)) }
             // La plantilla del mapa exige la distancia en cada fila: va delante,
             // y detrás la hora y lo que se queda uno.
             row.addText(line(index, here))

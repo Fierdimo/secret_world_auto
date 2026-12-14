@@ -126,7 +126,7 @@ class SecretWorldSession : Session() {
             override fun show(place: Place) {
                 val screens = carContext.getCarService(ScreenManager::class.java)
                 if ((screens.top as? PlaceScreen)?.place?.id == place.id) return
-                screens.push(PlaceScreen(carContext, companion, images, place, ::talk))
+                screens.push(PlaceScreen(carContext, companion, images, place, ::talk, map))
             }
 
             override fun navigate(place: Place) {

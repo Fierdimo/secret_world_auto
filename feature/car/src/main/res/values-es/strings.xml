@@ -46,4 +46,6 @@
     <string name="car_pick_stop">Elige una parada</string>
     <string name="car_nothing_to_add">No hay nada cerca para añadir</string>
     <string name="car_add_stop">Añadir parada</string>
+    <string name="car_preparing">Preparando…</string>
+    <string name="car_stop_listening">Detener</string>
 </resources>

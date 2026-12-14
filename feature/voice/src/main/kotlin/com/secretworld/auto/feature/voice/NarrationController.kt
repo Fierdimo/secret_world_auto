@@ -199,6 +199,10 @@ class NarrationController(
         saying?.cancel()
         if (_silent.value) return
         speaker?.let { live ->
+            // Lo de antes se calla ya, y se avisa de que se prepara: traer el texto
+            // (o traducirlo) tarda, y sin aviso parecía que el botón no hacía nada.
+            live.stop()
+            _state.value = State.Synthesizing(place.name)
             saying = scope.launch(Dispatchers.IO) {
                 val text = textSource.textFor(place, language)
                 if (text.isNullOrBlank()) {

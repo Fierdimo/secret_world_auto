@@ -66,7 +66,7 @@ class NearbyScreen internal constructor(
             // Tocar un sitio en el mapa abre su ficha.
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    own.onPinClick = { place -> screenManager.push(PlaceScreen(carContext, companion, images, place, talk)) }
+                    own.onPinClick = { place -> screenManager.push(PlaceScreen(carContext, companion, images, place, talk, map)) }
                     try { kotlinx.coroutines.awaitCancellation() } finally { own.onPinClick = null }
                 }
             }
@@ -143,7 +143,7 @@ class NearbyScreen internal constructor(
                     val row = Row.Builder()
                         .setTitle(place.name)
                         .addText(distance(here.distanceTo(place.position)))
-                        .setOnClickListener { screen.screenManager.push(PlaceScreen(carContext, companion, images, place, talk)) }
+                        .setOnClickListener { screen.screenManager.push(PlaceScreen(carContext, companion, images, place, talk, map)) }
                     list.addItem(row.build())
                 }
                 list.build()
@@ -180,7 +180,7 @@ class NearbyScreen internal constructor(
                         )
                         .build(),
                 )
-                .setOnClickListener { screenManager.push(PlaceScreen(carContext, companion, images, place, talk)) }
+                .setOnClickListener { screenManager.push(PlaceScreen(carContext, companion, images, place, talk, map)) }
             list.addItem(row.build())
         }
         return builder.setItemList(list.build()).build()
@@ -200,12 +200,15 @@ class NearbyScreen internal constructor(
     }
 }
 
-/** La distancia, en las unidades del coche: la formatea él. */
-internal fun distance(meters: Double): CharSequence {
+/**
+ * La distancia, en las unidades del coche: la formatea él. En color para los
+ * textos; sin él ([colored] falso) para los títulos, que no lo admiten.
+ */
+internal fun distance(meters: Double, colored: Boolean = true): CharSequence {
     val text = SpannableString(" ")
     val value = if (meters < 1_000) Distance.create(meters, Distance.UNIT_METERS) else Distance.create(meters / 1_000, Distance.UNIT_KILOMETERS)
     text.setSpan(DistanceSpan.create(value), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-    return distanceColored(text)
+    return if (colored) distanceColored(text) else text
 }
 
 internal fun shortSummary(text: String?, maxChars: Int = 240): String? {

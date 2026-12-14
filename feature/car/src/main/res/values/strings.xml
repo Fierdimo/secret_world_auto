@@ -48,4 +48,6 @@
     <string name="car_pick_stop">Choose a stop</string>
     <string name="car_nothing_to_add">Nothing nearby to add</string>
     <string name="car_add_stop">Add a stop</string>
+    <string name="car_preparing">Preparing…</string>
+    <string name="car_stop_listening">Stop</string>
 </resources>
