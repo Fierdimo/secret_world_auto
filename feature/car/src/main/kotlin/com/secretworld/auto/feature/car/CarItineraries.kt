@@ -112,7 +112,8 @@ class CarItineraries internal constructor(
     fun hear(order: String, grammarSays: VoiceCommand?, c: Phrasebook.Context): String? {
         // Con los guardados delante —o "empieza mi itinerario" sin nada pendiente—,
         // "el segundo" o "empieza el del castillo" eligen uno.
-        val shelf = _library.value
+        // Con uno de ellos abierto a la vista, lo que se dice va con ese, no con la lista.
+        val shelf = _library.value.takeIf { _view.value == null }
         if (shelf != null || (grammarSays == VoiceCommand.StartItinerary && !conversation.busy)) {
             val list = shelf ?: savedList()
             // En el coche la pregunta es cuál empezar: nombrar uno es empezarlo,
@@ -197,6 +198,46 @@ class CarItineraries internal constructor(
     /** "Siguiente" tocado en el recorrido. */
     fun nextStop(): String? = if (tour != null) advance(context()) else null
 
+    /**
+     * «Itinerarios» tocado en el mapa: los guardados en pantalla, aunque no haya
+     * ninguno, que desde ahí también se empieza uno nuevo.
+     */
+    fun showLibrary(): String {
+        val list = savedList()
+        if (list.isNotEmpty()) return openLibrary(list, context())
+        planJob?.cancel()
+        _library.value = list
+        return voice.sayBack(Phrasebook.noSavedItinerary(context()))
+    }
+
+    /** Uno de los guardados, tocado: a la vista con su recorrido, pendiente de empezar. */
+    fun openSaved(index: Int): String? {
+        val list = _library.value ?: return null
+        if (index !in list.indices) return null
+        return choose(list, ItineraryLibrary.Choice(index, ItineraryLibrary.Action.OPEN), context())
+    }
+
+    /** «Nuevo sugerido»: pregunta lo que falte (tiempo, gustos) y lo propone. */
+    fun suggest(): String? {
+        _library.value = null
+        return obey(VoiceCommand.BuildItinerary, context())
+    }
+
+    /** «Nuevo a mano»: se cierra la lista; las paradas se eligen de [candidates]. */
+    fun startManual() {
+        _library.value = null
+    }
+
+    /** Un sitio elegido a mano: empieza un itinerario con él, o lo añade al de la vista. */
+    fun addStop(place: Place): String? = obey(VoiceCommand.AddToItinerary(place), context())
+
+    /** Lo que se puede añadir a mano: lo de alrededor que no esté ya, del más cercano al más lejano. */
+    fun candidates(): List<Place> {
+        val taken = _view.value?.proposal?.stops?.map { it.id }.orEmpty().toSet()
+        val from = here()
+        return around().filter { it.id !in taken }.sortedBy { from.distanceTo(it.position) }
+    }
+
     /** Uno de los guardados, tocado en la lista: se empieza. */
     fun startSaved(index: Int): String? {
         val list = _library.value ?: return null
@@ -204,9 +245,16 @@ class CarItineraries internal constructor(
         return choose(list, ItineraryLibrary.Choice(index, ItineraryLibrary.Action.START), context())
     }
 
-    /** Se cerró la pantalla de la propuesta o de los guardados con «atrás». */
-    fun dismissed() {
+    /** Se cerró la lista de guardados con «atrás». */
+    fun libraryClosed() {
         _library.value = null
+    }
+
+    /**
+     * Se cerró la propuesta con «atrás». Si se abrió desde los guardados, la
+     * lista sigue ahí y se vuelve a ella.
+     */
+    fun dismissed() {
         if (tour == null) {
             conversation.reset()
             _view.value = null
@@ -339,7 +387,7 @@ class CarItineraries internal constructor(
             }
             ItineraryLibrary.Action.OPEN -> {
                 // A la vista y pendiente de empezar: "vamos" lo arranca, como en Pleos.
-                _library.value = null
+                // La lista se queda debajo: al volver atrás, se vuelve a ella.
                 editingId = item.id
                 conversation.resumed(item.proposal)
                 _view.value = View(item.proposal, tour = null)
@@ -359,6 +407,8 @@ class CarItineraries internal constructor(
     // ------------------------------------------------------------------ el recorrido
 
     private fun start(proposal: ItineraryProposal) {
+        // En marcha ya no se vuelve a la lista de guardados.
+        _library.value = null
         // Lo dicho al pedir se aprende: la próxima vez no hace falta repetirlo.
         profiles.update { it.learn(proposal.request) }
         conversation.reset()

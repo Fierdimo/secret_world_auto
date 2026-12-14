@@ -11,7 +11,6 @@
     <string name="car_allow">Consenti sul telefono</string>
     <string name="car_listening">Ti ascolto…</string>
     <string name="car_mic_needed">Consenti il microfono sul telefono per parlare con Secret World.</string>
-    <string name="car_talk">Parla</string>
     <string name="car_listening_channel">Ascolto</string>
     <string name="car_listening_note">In ascolto di «Sícret» mentre guidi.</string>
     <string name="car_itinerary">Itinerario</string>
@@ -24,7 +23,6 @@
         <item quantity="one">%d tappa</item>
         <item quantity="other">%d tappe</item>
     </plurals>
-    <string name="car_recenter">Vedi tutto</string>
     <string name="car_then">Poi %1$s</string>
     <string name="car_last_stop">Ultima tappa</string>
     <string name="car_stop_of">Tappa %1$d di %2$d</string>
@@ -37,4 +35,15 @@
         <item quantity="one">%d luogo intorno a te</item>
         <item quantity="other">%d luoghi intorno a te</item>
     </plurals>
+    <string name="car_itineraries">Itinerari</string>
+    <string name="car_settings">Impostazioni</string>
+    <string name="car_settings_passing">Avvisi al passaggio</string>
+    <string name="car_settings_passing_detail">Ti racconta cosa c\'è ai lati mentre guidi.</string>
+    <string name="car_settings_understanding">Capire frasi difficili</string>
+    <string name="car_settings_understanding_detail">Con Gemma 4, sul telefono.</string>
+    <string name="car_new_suggested">Nuovo itinerario suggerito</string>
+    <string name="car_new_manual">Nuovo itinerario a mano</string>
+    <string name="car_pick_stop">Scegli una tappa</string>
+    <string name="car_nothing_to_add">Niente qui vicino da aggiungere</string>
+    <string name="car_add_stop">Aggiungi tappa</string>
 </resources>

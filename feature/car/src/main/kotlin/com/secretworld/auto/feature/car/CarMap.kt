@@ -111,6 +111,9 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
     private var attribution: TextView? = null
     private var root: FrameLayout? = null
 
+    /** Los iconos de arriba a la derecha (itinerarios, ajustes): los pone la sesión. */
+    val menu = CarMapMenu { px(it) }
+
     private var scene: Scene? = null
     private var path: List<Coordinates> = emptyList()
     private var routedFor: List<String>? = null
@@ -194,6 +197,9 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
             addView(credit, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
         }
         root = frame
+        menu.setNight(carContext.isDarkMode)
+        menu.attach(frame)
+        placeCredit()
         shown.setContentView(frame)
         runCatching { shown.show() }.onFailure {
             Log.w(TAG, "no se pudo enseñar el mapa", it)
@@ -259,6 +265,8 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
 
     /** Un toque en el mapa: el sitio más cercano al dedo, si cae sobre su círculo. */
     override fun onClick(x: Float, y: Float) {
+        Log.i(TAG, "toque en el mapa: $x, $y")
+        if (menu.tap(x, y)) return
         val ready = map ?: return
         val reach = px(TOUCH_DP)
         val hit = shown.map { (pin, where) ->
@@ -283,6 +291,7 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         presentation = null
         display = null
         attribution = null
+        menu.detach()
         root = null
         framedFor = null
     }
@@ -298,6 +307,7 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         styleNight = night
         style = null
         root?.setBackgroundColor(groundColor())
+        menu.setNight(night)
         ready.setStyle(Style.Builder().fromUri(if (night) OsmEndpoints.PUBLIC_STYLE_NIGHT else OsmEndpoints.PUBLIC_STYLE_DAY)) { loaded ->
             if (map !== ready || styleNight != night) return@setStyle
             // Los nombres de las calles se quedan, que ayudan a situarse; los de comercios, no.
@@ -491,14 +501,14 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         val beside = intArrayOf(
             (area.left + side).toInt(),
             (area.top + px(STOP_DP)).toInt(),
-            (size.width() - area.right + side).toInt(),
+            (size.width() - area.right + side + menu.width()).toInt(),
             bottom,
         )
         // Debajo de la tarjeta: todo el ancho, desde donde acaba ella.
         val below = intArrayOf(
             side.toInt(),
             (area.top + now.cardDp * dpi / DEFAULT_DPI + px(STOP_DP)).toInt(),
-            (size.width() - area.right + side).toInt(),
+            (size.width() - area.right + side + menu.width()).toInt(),
             bottom,
         ).takeIf { now.cardDp > 0f && area.left > size.width() / 4 }
         val distinct = points.distinctBy { it.latitude to it.longitude }
@@ -534,6 +544,7 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
     private fun placeCredit() {
         val credit = attribution ?: return
         val area = visible ?: return
+        menu.place((size.width() - area.right).coerceAtLeast(0), area.top.coerceAtLeast(0))
         val params = credit.layoutParams as? FrameLayout.LayoutParams ?: return
         params.rightMargin = (size.width() - area.right).coerceAtLeast(0)
         params.bottomMargin = (size.height() - area.bottom).coerceAtLeast(0)

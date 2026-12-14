@@ -144,7 +144,6 @@ class NearbyScreen internal constructor(
                         .setTitle(place.name)
                         .addText(distance(here.distanceTo(place.position)))
                         .setOnClickListener { screen.screenManager.push(PlaceScreen(carContext, companion, images, place, talk)) }
-                    images.icon(place)?.let { row.setImage(it, Row.IMAGE_TYPE_SMALL) }
                     list.addItem(row.build())
                 }
                 list.build()

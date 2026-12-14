@@ -64,6 +64,15 @@ class SecretWorldSession : Session() {
         companion = CarCompanion(carContext, lifecycleScope)
         images = CarImages(carContext, lifecycleScope, companion.language)
         if (carContext.carAppApiLevel >= OWN_MAP_API) map = CarMap(carContext, images).also { it.attach() }
+        // Arriba a la derecha, como en Pleos: los itinerarios guardados y los ajustes.
+        map?.menu?.entries = listOf(
+            CarMapMenu.Entry("itineraries", R.drawable.ic_car_route, carContext.getString(R.string.car_itineraries)) {
+                companion.showItineraries()
+            },
+            CarMapMenu.Entry("settings", R.drawable.ic_car_settings, carContext.getString(R.string.car_settings)) {
+                screens().push(CarSettingsScreen(carContext))
+            },
+        )
         voice = CarVoice(carContext, companion.language, lifecycleScope)
         voice.onHeard = { readings ->
             companion.interrupt()
@@ -116,7 +125,7 @@ class SecretWorldSession : Session() {
             companion.savedItineraries.map { it != null }.distinctUntilChanged().collect { shown ->
                 if (shown) {
                     if (savedScreen == null) {
-                        savedScreen = SavedItinerariesScreen(carContext, companion, ::talk).also(screens()::push)
+                        savedScreen = SavedItinerariesScreen(carContext, companion, images, ::talk, map).also(screens()::push)
                     }
                 } else {
                     savedScreen?.let { it.closing = true; it.finish() }

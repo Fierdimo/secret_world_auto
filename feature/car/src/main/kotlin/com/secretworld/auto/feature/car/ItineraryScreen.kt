@@ -178,7 +178,17 @@ class ItineraryScreen internal constructor(
                 updates = combine(companion.itinerary, images.loaded) { view, _ -> view },
             ) { screen ->
                 val list = ItemList.Builder()
-                val plan = companion.itinerary.value?.proposal
+                val view = companion.itinerary.value
+                val plan = view?.proposal
+                // Sin empezar, se puede seguir armando a mano, como en Pleos.
+                if (view != null && view.tour == null) {
+                    list.addItem(
+                        Row.Builder()
+                            .setTitle(carContext.getString(R.string.car_add_stop))
+                            .setOnClickListener { screen.screenManager.push(stopPicker(carContext, companion, images, talk)) }
+                            .build(),
+                    )
+                }
                 plan?.stops?.forEachIndexed { index, stop ->
                     val text = listOfNotNull(
                         times(index).takeIf { it.isNotEmpty() },
@@ -188,7 +198,6 @@ class ItineraryScreen internal constructor(
                         .setTitle("${index + 1}. ${stop.name}")
                         .setOnClickListener { screen.screenManager.push(PlaceScreen(carContext, companion, images, stop, talk)) }
                     if (text.isNotEmpty()) row.addText(text)
-                    images.icon(stop)?.let { row.setImage(it, Row.IMAGE_TYPE_SMALL) }
                     list.addItem(row.build())
                 }
                 list.build()

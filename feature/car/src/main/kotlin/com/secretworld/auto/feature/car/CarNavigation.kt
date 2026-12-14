@@ -33,14 +33,3 @@ internal object CarNavigation {
         }
     }
 }
-
-/** Junto al mapa propio: moverlo y volver a verlo todo. */
-internal fun mapControls(carContext: CarContext, map: CarMap): androidx.car.app.navigation.model.MapController {
-    val recenter = Action.Builder()
-        .setIcon(CarIcon.Builder(IconCompat.createWithResource(carContext, R.drawable.ic_car_recenter)).build())
-        .setOnClickListener { map.recenter() }
-        .build()
-    return androidx.car.app.navigation.model.MapController.Builder()
-        .setMapActionStrip(ActionStrip.Builder().addAction(Action.PAN).addAction(recenter).build())
-        .build()
-}
