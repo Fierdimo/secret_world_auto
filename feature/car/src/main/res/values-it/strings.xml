@@ -25,4 +25,16 @@
         <item quantity="other">%d tappe</item>
     </plurals>
     <string name="car_recenter">Vedi tutto</string>
+    <string name="car_then">Poi %1$s</string>
+    <string name="car_last_stop">Ultima tappa</string>
+    <string name="car_stop_of">Tappa %1$d di %2$d</string>
+    <string name="car_starts_at">Inizia alle %1$s</string>
+    <string name="car_ends_at">Finisce alle %1$s</string>
+    <string name="car_see_stops">Vedi tappe</string>
+    <string name="car_see_list">Vedi elenco</string>
+    <string name="car_nearest">Il più vicino: %1$s</string>
+    <plurals name="car_places_around">
+        <item quantity="one">%d luogo intorno a te</item>
+        <item quantity="other">%d luoghi intorno a te</item>
+    </plurals>
 </resources>

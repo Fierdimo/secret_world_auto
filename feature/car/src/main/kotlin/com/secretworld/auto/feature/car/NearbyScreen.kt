@@ -10,13 +10,19 @@ import androidx.car.app.model.Action
 import androidx.car.app.model.CarLocation
 import androidx.car.app.model.Distance
 import androidx.car.app.model.DistanceSpan
+import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
+import androidx.car.app.model.Pane
+import androidx.car.app.model.PaneTemplate
 import androidx.car.app.model.Metadata
 import androidx.car.app.model.PlaceListMapTemplate
 import androidx.car.app.model.PlaceMarker
 import androidx.car.app.model.Row
 import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.MapWithContentTemplate
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.secretworld.auto.domain.Place
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -25,17 +31,46 @@ import kotlinx.coroutines.launch
 import androidx.car.app.model.Place as CarPlace
 
 /**
- * Lo que hay alrededor, del más cercano al más lejano, con el mapa que dibuja el
- * coche. La lista sigue al coche: cambia cada pocos cientos de metros.
+ * Lo que hay alrededor, del más cercano al más lejano. La lista sigue al coche:
+ * cambia cada pocos cientos de metros.
+ *
+ * Con la API 7 del coche, sobre el mapa propio ([CarMap]): cada sitio con su
+ * foto, su nombre y la distancia, encuadrados con el coche en la parte libre
+ * de la pantalla. Con una más vieja, sobre el mapa del coche.
  */
-class NearbyScreen(
+class NearbyScreen internal constructor(
     carContext: CarContext,
     private val companion: CarCompanion,
     private val images: CarImages,
     private val talk: () -> Unit,
+    /** El mapa propio de la sesión, si el coche deja pintarlo; si no, el del coche. */
+    private val map: CarMap?,
 ) : Screen(carContext) {
 
     init {
+        map?.let { own ->
+            // Mientras se ve: los sitios en el mapa, con el coche.
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    combine(companion.nearby, companion.state, images.loaded) { places, state, _ ->
+                        val here = state.position
+                        CarMap.Scene(
+                            pins = places.take(MAX_ON_MAP).map { CarMap.Pin(it, number = null) },
+                            me = here,
+                            withMe = true,
+                            cardDp = CARD_DP,
+                        )
+                    }.collect(own::show)
+                }
+            }
+            // Tocar un sitio en el mapa abre su ficha.
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    own.onPinClick = { place -> screenManager.push(PlaceScreen(carContext, companion, images, place, talk)) }
+                    try { kotlinx.coroutines.awaitCancellation() } finally { own.onPinClick = null }
+                }
+            }
+        }
         lifecycleScope.launch {
             combine(companion.nearby, companion.loading, images.loaded) { places, _, _ -> places }
                 .conflate()
@@ -49,14 +84,82 @@ class NearbyScreen(
         }
     }
 
-    override fun onGetTemplate(): Template {
+    override fun onGetTemplate(): Template = if (map != null) ownMap(map) else carMap()
+
+    /**
+     * Sobre el mapa propio, que ya enseña cada sitio con su foto, su nombre y la
+     * distancia: al lado, solo un resumen corto, para que el mapa se vea. La
+     * lista entera, si se pide; y tocar un sitio en el mapa abre su ficha.
+     */
+    private fun ownMap(map: CarMap): Template {
+        val places = companion.nearby.value
+        val here = companion.state.value.position
+        val header = Header.Builder()
+            .setTitle(carContext.getString(R.string.car_title))
+            .setStartHeaderAction(Action.APP_ICON)
+            .build()
+        val pane = Pane.Builder()
+        val nearest = places.firstOrNull()
+        when {
+            places.isEmpty() && companion.loading.value -> pane.setLoading(true)
+            nearest == null -> pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.car_nothing_near)).build())
+            else -> {
+                pane.addRow(
+                    Row.Builder()
+                        .setTitle(carContext.resources.getQuantityString(R.plurals.car_places_around, places.size, places.size))
+                        .addText(
+                            android.text.SpannableStringBuilder(carContext.getString(R.string.car_nearest, nearest.name))
+                                .append(" · ").append(distance(here.distanceTo(nearest.position))),
+                        )
+                        .build(),
+                )
+                pane.addAction(
+                    Action.Builder()
+                        .setTitle(carContext.getString(R.string.car_see_list))
+                        .setOnClickListener(::showList)
+                        .build(),
+                )
+            }
+        }
+        return MapWithContentTemplate.Builder()
+            .setContentTemplate(PaneTemplate.Builder(pane.build()).setHeader(header).build())
+            .build()
+    }
+
+    /** Todos los sitios de alrededor, en lista. */
+    private fun showList() {
+        screenManager.push(
+            CarListScreen(
+                carContext,
+                title = { carContext.getString(R.string.car_title) },
+                talk = talk,
+                updates = combine(companion.nearby, images.loaded) { places, _ -> places },
+            ) { screen ->
+                val here = companion.state.value.position
+                val list = ItemList.Builder()
+                val places = companion.nearby.value
+                if (places.isEmpty()) list.setNoItemsMessage(carContext.getString(R.string.car_nothing_near))
+                places.forEach { place ->
+                    val row = Row.Builder()
+                        .setTitle(place.name)
+                        .addText(distance(here.distanceTo(place.position)))
+                        .setOnClickListener { screen.screenManager.push(PlaceScreen(carContext, companion, images, place, talk)) }
+                    images.icon(place)?.let { row.setImage(it, Row.IMAGE_TYPE_SMALL) }
+                    list.addItem(row.build())
+                }
+                list.build()
+            },
+        )
+    }
+
+    /** Sobre el mapa del coche: cada fila lleva su sitio y la distancia. */
+    private fun carMap(): Template {
         val places = companion.nearby.value
         val here = companion.state.value.position
         val builder = PlaceListMapTemplate.Builder()
             .setTitle(carContext.getString(R.string.car_title))
             .setHeaderAction(Action.APP_ICON)
             .setCurrentLocationEnabled(hasLocation())
-            .setActionStrip(micStrip(carContext, talk))
         if (places.isEmpty() && companion.loading.value) return builder.setLoading(true).build()
 
         val list = ItemList.Builder()
@@ -90,6 +193,11 @@ class NearbyScreen(
 
     private companion object {
         const val MIN_REFRESH_MS = 5_000L
+        /** Los sitios que caben en el mapa sin taparse; la lista lleva el resto. */
+        const val MAX_ON_MAP = 6
+
+        /** Alto de la tarjeta de inicio: título, una fila y «Ver lista». */
+        const val CARD_DP = 330f
     }
 }
 

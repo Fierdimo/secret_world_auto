@@ -51,7 +51,6 @@ class PlaceScreen(
         return PaneTemplate.Builder(pane.build())
             .setTitle(place.name)
             .setHeaderAction(Action.BACK)
-            .setActionStrip(micStrip(carContext, talk))
             .build()
     }
 

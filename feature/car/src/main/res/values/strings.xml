@@ -27,4 +27,16 @@
     </plurals>
     <string name="car_map_credit" translatable="false">© OpenStreetMap</string>
     <string name="car_recenter">Show all</string>
+    <string name="car_then">Then %1$s</string>
+    <string name="car_last_stop">Last stop</string>
+    <string name="car_stop_of">Stop %1$d of %2$d</string>
+    <string name="car_starts_at">Starts at %1$s</string>
+    <string name="car_ends_at">Ends at %1$s</string>
+    <string name="car_see_stops">See stops</string>
+    <string name="car_see_list">See list</string>
+    <string name="car_nearest">Nearest: %1$s</string>
+    <plurals name="car_places_around">
+        <item quantity="one">%d place around you</item>
+        <item quantity="other">%d places around you</item>
+    </plurals>
 </resources>

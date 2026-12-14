@@ -56,7 +56,6 @@ class SavedItinerariesScreen(
             .setTitle(carContext.getString(R.string.car_saved))
             .setHeaderAction(Action.BACK)
             .setSingleList(list.build())
-            .setActionStrip(micStrip(carContext, talk))
             .build()
     }
 }

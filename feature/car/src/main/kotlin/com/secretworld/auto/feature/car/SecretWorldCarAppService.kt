@@ -48,6 +48,9 @@ class SecretWorldSession : Session() {
     private lateinit var voice: CarVoice
 
     private var itineraryScreen: ItineraryScreen? = null
+
+    /** El mapa propio, uno para toda la sesión, si el coche deja pintarlo. */
+    private var map: CarMap? = null
     private var savedScreen: SavedItinerariesScreen? = null
 
     private fun screens() = carContext.getCarService(ScreenManager::class.java)
@@ -60,6 +63,7 @@ class SecretWorldSession : Session() {
         CarLaunch.connected = true
         companion = CarCompanion(carContext, lifecycleScope)
         images = CarImages(carContext, lifecycleScope, companion.language)
+        if (carContext.carAppApiLevel >= OWN_MAP_API) map = CarMap(carContext, images).also { it.attach() }
         voice = CarVoice(carContext, companion.language, lifecycleScope)
         voice.onHeard = { readings ->
             companion.interrupt()
@@ -83,12 +87,14 @@ class SecretWorldSession : Session() {
                 CarLaunch.connected = false
                 voice.release()
                 companion.release()
+                map?.detach()
             }
         })
         lifecycleScope.launch {
             companion.narration.state.collect { voice.speaking(it !is NarrationController.State.Idle) }
         }
         if (voice.hasPermission) voice.prepare()
+        listenToDebugPhrases()
         lifecycleScope.launch { companion.offer.collect { it?.let(::offer) } }
         // El itinerario y los guardados aparecen y se van con la conversación.
         lifecycleScope.launch {
@@ -98,7 +104,7 @@ class SecretWorldSession : Session() {
                 val gone = itineraryScreen?.lifecycle?.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED
                 if (view != null) {
                     if (itineraryScreen == null || gone) {
-                        itineraryScreen = ItineraryScreen(carContext, companion, images, ::talk).also(screens()::push)
+                        itineraryScreen = ItineraryScreen(carContext, companion, images, ::talk, map).also(screens()::push)
                     }
                 } else {
                     itineraryScreen?.let { it.closing = true; it.finish() }
@@ -130,7 +136,7 @@ class SecretWorldSession : Session() {
             override fun listenAgain() = listen()
         }
 
-        val home = NearbyScreen(carContext, companion, images, ::talk)
+        val home = NearbyScreen(carContext, companion, images, ::talk, map)
         if (PermissionScreen.LOCATION.any { carContext.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
             companion.start()
             return home
@@ -147,7 +153,31 @@ class SecretWorldSession : Session() {
     /** Traída desde el teléfono («Hey Google, abre Secret World»): a escuchar. */
     // Día o noche: el mapa propio se pinta con los colores que tocan.
     override fun onCarConfigurationChanged(newConfiguration: android.content.res.Configuration) {
-        itineraryScreen?.onCarConfigurationChanged()
+        android.util.Log.i("SWCar", "configuración del coche: modo oscuro ${carContext.isDarkMode}")
+        map?.refresh()
+    }
+
+    /**
+     * Solo en compilaciones de pruebas: una frase escrita por adb llega como si se
+     * hubiera dicho. Para probar pantallas y conversaciones sin hablar:
+     * `adb shell am broadcast -a com.secretworld.auto.DEBUG_HEAR -p <paquete> --es text "…"`.
+     */
+    private fun listenToDebugPhrases() {
+        if (carContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: android.content.Context, intent: Intent) {
+                val text = intent.getStringExtra("text")?.takeIf { it.isNotBlank() } ?: return
+                android.util.Log.i("SWCar", "frase de prueba: $text")
+                companion.interrupt()
+                lifecycleScope.launch { companion.hear(listOf(text)) }
+            }
+        }
+        androidx.core.content.ContextCompat.registerReceiver(
+            carContext, receiver, android.content.IntentFilter(DEBUG_HEAR), androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+        )
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onDestroy(owner: LifecycleOwner) = carContext.unregisterReceiver(receiver)
+        })
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -210,3 +240,5 @@ class SecretWorldSession : Session() {
         const val ALERT_ID = 1
     }
 }
+
+private const val DEBUG_HEAR = "com.secretworld.auto.DEBUG_HEAR"
