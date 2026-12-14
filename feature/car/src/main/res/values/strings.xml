@@ -31,7 +31,6 @@
     <string name="car_starts_at">Starts at %1$s</string>
     <string name="car_ends_at">Ends at %1$s</string>
     <string name="car_see_stops">See stops</string>
-    <string name="car_see_list">See list</string>
     <string name="car_nearest">Nearest: %1$s</string>
     <plurals name="car_places_around">
         <item quantity="one">%d place around you</item>
@@ -50,4 +49,7 @@
     <string name="car_add_stop">Add a stop</string>
     <string name="car_preparing">Preparing…</string>
     <string name="car_stop_listening">Stop</string>
+    <string name="car_explore">Explore</string>
+    <string name="car_interest">Places of interest</string>
+    <string name="car_found_none">Nothing found nearby</string>
 </resources>

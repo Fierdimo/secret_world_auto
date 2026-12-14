@@ -53,6 +53,7 @@ class SecretWorldSession : Session() {
     /** El mapa propio, uno para toda la sesión, si el coche deja pintarlo. */
     private var map: CarMap? = null
     private var savedScreen: SavedItinerariesScreen? = null
+    private var foundScreen: FoundScreen? = null
 
     private fun screens() = carContext.getCarService(ScreenManager::class.java)
 
@@ -119,6 +120,19 @@ class SecretWorldSession : Session() {
                 } else {
                     savedScreen?.let { it.closing = true; it.finish() }
                     savedScreen = null
+                }
+            }
+        }
+        // Lo buscado de un tipo (restaurantes, gasolina) aparece y se va con la búsqueda.
+        lifecycleScope.launch {
+            companion.found.map { it != null }.distinctUntilChanged().collect { shown ->
+                if (shown) {
+                    if (foundScreen == null) {
+                        foundScreen = FoundScreen(carContext, companion, images, ::talk, map).also(screens()::push)
+                    }
+                } else {
+                    foundScreen?.let { it.closing = true; it.finish() }
+                    foundScreen = null
                 }
             }
         }

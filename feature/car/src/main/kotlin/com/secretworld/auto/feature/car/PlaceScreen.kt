@@ -37,6 +37,8 @@ class PlaceScreen internal constructor(
     val place: Place,
     private val talk: () -> Unit,
     private val map: CarMap? = null,
+    /** Si es de Secret World y tiene historia que escuchar; un restaurante o una gasolinera, no. */
+    private val story: Boolean = true,
 ) : Screen(carContext) {
 
     /** Lo que hace la voz con este sitio: el botón cambia con ello. */
@@ -82,7 +84,7 @@ class PlaceScreen internal constructor(
         // El nombre va arriba, en la cabecera; la fila empieza por la distancia.
         val row = Row.Builder().setTitle(distance(here.distanceTo(place.position), colored = false))
         // En la tarjeta, corta: lo demás lo cuenta «Escuchar».
-        shortSummary(companion.textFor(place), maxChars = if (map != null) CARD_SUMMARY_CHARS else FULL_SUMMARY_CHARS)?.let(row::addText)
+        if (story) shortSummary(companion.textFor(place), maxChars = if (map != null) CARD_SUMMARY_CHARS else FULL_SUMMARY_CHARS)?.let(row::addText)
 
         val listen = Action.Builder()
         when (sound(companion.narration.state.value)) {
@@ -100,10 +102,14 @@ class PlaceScreen internal constructor(
             .setTitle(carContext.getString(R.string.car_take_me_there))
             .setOnClickListener(::navigate)
 
-        val pane = Pane.Builder()
-            .addRow(row.build())
-            .addAction(listen.build())
-            .addAction(go.build())
+        val pane = Pane.Builder().addRow(row.build())
+        if (story) {
+            pane.addAction(listen.build()).addAction(go.build())
+        } else {
+            // Sin historia, lo único que hay que hacer es ir.
+            if (carContext.carAppApiLevel >= PRIMARY_ACTION_API) go.setFlags(Action.FLAG_PRIMARY)
+            pane.addAction(go.build())
+        }
         if (carContext.carAppApiLevel >= PANE_IMAGE_API) images.icon(place)?.let(pane::setImage)
 
         val header = Header.Builder()

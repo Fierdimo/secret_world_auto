@@ -11,9 +11,10 @@ import kotlinx.coroutines.flow.combine
  * al más lejano, y tocar uno lo pone de parada. El primero empieza el itinerario;
  * los siguientes se añaden al final del que está a la vista.
  */
-internal fun stopPicker(carContext: CarContext, companion: CarCompanion, images: CarImages, talk: () -> Unit): Screen =
+internal fun stopPicker(carContext: CarContext, companion: CarCompanion, images: CarImages, talk: () -> Unit, map: CarMap?): Screen =
     CarListScreen(
         carContext,
+        map = map,
         title = { carContext.getString(R.string.car_pick_stop) },
         talk = talk,
         updates = combine(companion.nearby, companion.itinerary, images.loaded) { places, _, _ -> places },

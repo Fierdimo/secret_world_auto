@@ -102,7 +102,8 @@ class NearbyScreen internal constructor(
         val nearest = places.firstOrNull()
         when {
             places.isEmpty() && companion.loading.value -> pane.setLoading(true)
-            nearest == null -> pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.car_nothing_near)).build())
+            // Sin sitios de Secret World cerca, lo demás (gasolina, comer) sigue a mano.
+            nearest == null -> pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.car_nothing_near)).build()).addAction(explore())
             else -> {
                 pane.addRow(
                     Row.Builder()
@@ -113,12 +114,7 @@ class NearbyScreen internal constructor(
                         )
                         .build(),
                 )
-                pane.addAction(
-                    Action.Builder()
-                        .setTitle(carContext.getString(R.string.car_see_list))
-                        .setOnClickListener(::showList)
-                        .build(),
-                )
+                pane.addAction(explore())
             }
         }
         return MapWithContentTemplate.Builder()
@@ -126,11 +122,18 @@ class NearbyScreen internal constructor(
             .build()
     }
 
+    /** «Explorar»: los sitios de Secret World y lo que hace falta en un viaje. */
+    private fun explore(): Action = Action.Builder()
+        .setTitle(carContext.getString(R.string.car_explore))
+        .setOnClickListener { screenManager.push(ExploreScreen(carContext, companion, map, ::showList)) }
+        .build()
+
     /** Todos los sitios de alrededor, en lista. */
     private fun showList() {
         screenManager.push(
             CarListScreen(
                 carContext,
+                map = map,
                 title = { carContext.getString(R.string.car_title) },
                 talk = talk,
                 updates = combine(companion.nearby, images.loaded) { places, _ -> places },

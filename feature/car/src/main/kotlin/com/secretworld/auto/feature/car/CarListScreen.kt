@@ -7,6 +7,7 @@ import androidx.car.app.model.Header
 import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Template
+import androidx.car.app.navigation.model.MapWithContentTemplate
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,8 @@ internal class CarListScreen(
     private val title: () -> String,
     private val talk: () -> Unit,
     updates: Flow<Any?>,
+    /** Con el mapa propio, la lista va en la tarjeta de un lado, como las demás. */
+    private val map: CarMap? = null,
     private val items: (CarListScreen) -> ItemList,
 ) : Screen(carContext) {
 
@@ -36,11 +39,14 @@ internal class CarListScreen(
         }
     }
 
-    override fun onGetTemplate(): Template =
-        ListTemplate.Builder()
+    override fun onGetTemplate(): Template {
+        val content = ListTemplate.Builder()
             .setHeader(Header.Builder().setTitle(title()).setStartHeaderAction(Action.BACK).build())
             .setSingleList(items(this))
             .build()
+        if (map == null) return content
+        return MapWithContentTemplate.Builder().setContentTemplate(content).build()
+    }
 
     private companion object {
         const val MIN_REFRESH_MS = 3_000L

@@ -29,7 +29,6 @@
     <string name="car_starts_at">Empieza a las %1$s</string>
     <string name="car_ends_at">Termina a las %1$s</string>
     <string name="car_see_stops">Ver paradas</string>
-    <string name="car_see_list">Ver lista</string>
     <string name="car_nearest">El más cerca: %1$s</string>
     <plurals name="car_places_around">
         <item quantity="one">%d sitio a tu alrededor</item>
@@ -48,4 +47,7 @@
     <string name="car_add_stop">Añadir parada</string>
     <string name="car_preparing">Preparando…</string>
     <string name="car_stop_listening">Detener</string>
+    <string name="car_explore">Explorar</string>
+    <string name="car_interest">Sitios de interés</string>
+    <string name="car_found_none">No encontré nada cerca</string>
 </resources>

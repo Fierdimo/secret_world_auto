@@ -4,6 +4,10 @@ import android.content.Context
 import android.os.SystemClock
 import android.util.Log
 import com.secretworld.auto.core.data.CatalogueRepository
+import com.secretworld.auto.core.data.CategoryScan
+import com.secretworld.auto.core.data.NominatimAreas
+import com.secretworld.auto.core.data.OsmEndpoints
+import com.secretworld.auto.core.data.OsmPlaceSearch
 import com.secretworld.auto.core.data.DeviceIdentity
 import com.secretworld.auto.core.data.PlaceCache
 import com.secretworld.auto.core.data.SecretWorldApi
@@ -113,6 +117,22 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     /** El sitio por el que se acaba de pasar, mientras se espera el sí o el no. */
     val offer: StateFlow<Place?> = _offer.asStateFlow()
 
+    /**
+     * Lo buscado de un tipo —restaurantes, gasolina—, mientras se ve: en el mapa,
+     * numerado, y en la lista. [searching] mientras el radar sigue buscando.
+     */
+    data class Found(val category: CarCategory, val results: List<Place>, val searching: Boolean)
+
+    private val _found = MutableStateFlow<Found?>(null)
+    val found: StateFlow<Found?> = _found.asStateFlow()
+    private val areas = NominatimAreas()
+    private val scanner = CategoryScan(
+        PlaceCache(context.filesDir).caching(OsmPlaceSearch(areas, language, OsmEndpoints()), language),
+        areas,
+        language,
+    )
+    private var findJob: Job? = null
+
     /** Todo lo de la zona; [nearby] es lo más cercano de esto. */
     private var around: List<Place> = emptyList()
     private var anchor: Coordinates? = null
@@ -184,6 +204,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     }
 
     fun release() {
+        findJob?.cancel()
         itineraries.release()
         vehicle.stop()
         narration.release()
@@ -228,6 +249,39 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     }
 
     fun textFor(place: Place): String? = catalogue.textFor(place, language)
+
+    /**
+     * Busca lo de [category] alrededor, como el radar de Pleos. [speak]: pedido
+     * de viva voz, así que se dicen los primeros y se escucha cuál.
+     */
+    fun find(category: CarCategory, speak: Boolean = false) {
+        findJob?.cancel()
+        _found.value = Found(category, emptyList(), searching = true)
+        val words = category.words(language)
+        findJob = scope.launch {
+            val here = state.value.position
+            val results = try {
+                scanner.scan(words, category.id, here)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "no se pudo buscar $words", e)
+                emptyList()
+            }
+            Log.i(TAG, "«$words»: ${results.size} resultados")
+            _found.value = Found(category, results, searching = false)
+            memory.listed(results)
+            if (!speak) return@launch
+            val c = Phrasebook.Context(here, _nearby.value, memory, language)
+            if (results.isEmpty()) say(Phrasebook.nothingFound(c, words)) else ask(Phrasebook.found(c, words, results.take(SEARCH_SPOKEN)))
+        }
+    }
+
+    /** Se cerró la lista de lo buscado. */
+    fun closeFound() {
+        findJob?.cancel()
+        _found.value = null
+    }
 
     fun listen(place: Place) {
         memory.focusOn(place)
@@ -348,7 +402,13 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             }
 
             is VoiceCommand.FindPlaces -> {
-                // Buscar un tipo de sitio es lo que mejor hace el navegador: se le pasa.
+                // Lo de los atajos de Pleos, alrededor: se busca aquí y se enseña en
+                // el mapa, como en Pleos. Lo demás —o en otra zona—, el navegador.
+                val category = CarCategory.of(VoiceGrammar.searchCategoryOf(command.query))
+                if (category != null && command.area == null) {
+                    find(category, speak = true)
+                    return say(Phrasebook.searching(c, command.query))
+                }
                 val area = command.area?.takeIf { it != VoiceGrammar.CITY_CENTRE }
                 actions?.search(listOfNotNull(command.query, area).joinToString(", "))
                 Phrasebook.searching(c, command.query)
@@ -524,6 +584,9 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
         /** Lo que se enumera de viva voz: más no se recuerda conduciendo. */
         const val LISTED = 3
+
+        /** De lo buscado, cuántos se dicen en voz alta: la lista enseña más. */
+        const val SEARCH_SPOKEN = 3
 
         /** Cuánto vale el sí después de un aviso. */
         const val OFFER_MS = 30_000L

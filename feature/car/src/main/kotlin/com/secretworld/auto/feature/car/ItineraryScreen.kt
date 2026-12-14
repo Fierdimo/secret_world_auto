@@ -168,6 +168,7 @@ class ItineraryScreen internal constructor(
         screenManager.push(
             CarListScreen(
                 carContext,
+                map = map,
                 title = ::summary,
                 talk = talk,
                 updates = combine(companion.itinerary, images.loaded) { view, _ -> view },
@@ -180,7 +181,7 @@ class ItineraryScreen internal constructor(
                     list.addItem(
                         Row.Builder()
                             .setTitle(carContext.getString(R.string.car_add_stop))
-                            .setOnClickListener { screen.screenManager.push(stopPicker(carContext, companion, images, talk)) }
+                            .setOnClickListener { screen.screenManager.push(stopPicker(carContext, companion, images, talk, map)) }
                             .build(),
                     )
                 }
