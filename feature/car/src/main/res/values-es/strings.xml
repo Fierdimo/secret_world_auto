@@ -18,6 +18,7 @@
     <string name="car_start">Empezar</string>
     <string name="car_next">Siguiente parada</string>
     <string name="car_now">Ahora</string>
+    <string name="car_visited">Visitada</string>
     <string name="car_lunch">Luego a comer</string>
     <plurals name="car_stops">
         <item quantity="one">%d parada</item>

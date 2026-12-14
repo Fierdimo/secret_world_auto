@@ -28,6 +28,8 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
@@ -71,7 +73,11 @@ class ItineraryScreen internal constructor(
             }
         }
         lifecycleScope.launch {
-            companion.itinerary.filterNotNull().conflate().collect {
+            // También al acercarse a la parada de ahora, de cien en cien metros, por la distancia.
+            combine(companion.itinerary.filterNotNull(), companion.state) { view, state ->
+                val stop = view.tour?.let { view.proposal.stops.getOrNull(it.index) }
+                view to stop?.let { (state.position.distanceTo(it.position) / STEP_M).toInt() }
+            }.distinctUntilChanged().map { it.first }.conflate().collect {
                 images.request(it.proposal.stops)
                 invalidate()
                 delay(MIN_REFRESH_MS)
@@ -185,8 +191,14 @@ class ItineraryScreen internal constructor(
                             .build(),
                     )
                 }
+                val at = view?.tour?.index
                 plan?.stops?.forEachIndexed { index, stop ->
-                    val text = android.text.SpannableStringBuilder(times(index))
+                    val text = android.text.SpannableStringBuilder()
+                    when {
+                        at == null || index > at -> text.append(times(index))
+                        index == at -> text.append(carContext.getString(R.string.car_now)).append(" · ").append(times(index))
+                        else -> text.append(carContext.getString(R.string.car_visited))
+                    }
                     if (plan.mealAfter == index && index < plan.stops.lastIndex) {
                         if (text.isNotEmpty()) text.append(" · ")
                         text.append(carContext.getString(R.string.car_lunch))
@@ -202,12 +214,17 @@ class ItineraryScreen internal constructor(
         )
     }
 
-    /** En marcha: la parada de ahora, con su foto, hasta cuándo y cuál viene; y el botón para seguir. */
+    /**
+     * En marcha: la parada de ahora, lo lejos que está y su hora, y qué viene
+     * después; el botón para seguir y el de volver a llevar. Arriba, la lista de
+     * paradas y terminar.
+     */
     private fun currentStop(view: CarItineraries.View, index: Int, header: Header.Builder): Template {
         val plan = view.proposal
         val stop = plan.stops[index]
-        val row = Row.Builder().setTitle(stop.name)
-        times(index).takeIf { it.isNotEmpty() }?.let(row::addText)
+        val line = android.text.SpannableStringBuilder(distance(companion.state.value.position.distanceTo(stop.position)))
+        times(index).takeIf { it.isNotEmpty() }?.let { line.append(" · ").append(it) }
+        val row = Row.Builder().setTitle(stop.name).addText(line)
         val next = plan.stops.getOrNull(index + 1)
         row.addText(
             when {
@@ -217,7 +234,6 @@ class ItineraryScreen internal constructor(
             },
         )
         val pane = Pane.Builder().addRow(row.build())
-        images.icon(stop)?.let(pane::setImage)
         if (next != null) {
             pane.addAction(
                 Action.Builder()
@@ -233,8 +249,22 @@ class ItineraryScreen internal constructor(
                 .setOnClickListener { CarNavigation.to(carContext, stop) }
                 .build(),
         )
+        header
+            .setTitle(carContext.getString(R.string.car_stop_of, index + 1, plan.stops.size))
+            .addEndHeaderAction(
+                Action.Builder()
+                    .setIcon(icon(carContext, R.drawable.ic_car_stops))
+                    .setOnClickListener(::showStops)
+                    .build(),
+            )
+            .addEndHeaderAction(
+                Action.Builder()
+                    .setIcon(icon(carContext, R.drawable.ic_car_finish))
+                    .setOnClickListener { companion.endItinerary() }
+                    .build(),
+            )
         return PaneTemplate.Builder(pane.build())
-            .setHeader(header.setTitle(carContext.getString(R.string.car_stop_of, index + 1, plan.stops.size)).build())
+            .setHeader(header.build())
             .build()
     }
 
@@ -335,6 +365,8 @@ class ItineraryScreen internal constructor(
 
     private companion object {
         const val MIN_REFRESH_MS = 3_000L
+        /** Cada cuánto cambia la distancia que se enseña. */
+        const val STEP_M = 100.0
 
         /** Alto de la tarjeta del itinerario: título, dos filas y dos botones. */
         const val CARD_DP = 470f

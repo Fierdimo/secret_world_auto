@@ -179,6 +179,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
     fun startItinerary() = itineraries.startShown()
     fun nextStop() = itineraries.nextStop()
+    fun endItinerary() = itineraries.end()
     fun startSaved(index: Int) = itineraries.startSaved(index)
     fun showItineraries() = itineraries.showLibrary()
     fun openSaved(index: Int) = itineraries.openSaved(index)

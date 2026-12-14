@@ -516,6 +516,29 @@ object Phrasebook {
     }
 
     /**
+     * Un itinerario guardado, abierto: ya es del conductor y ya está guardado, así
+     * que no se propone ni se ofrece guardarlo. Las paradas y el tiempo, y empezar.
+     */
+    fun savedItinerary(c: Context, proposal: ItineraryProposal): String {
+        val list = joined(c, proposal.stops.map(::shortName))
+        val duration = spokenDuration(proposal.minutes * 60.0, c.language)
+        val count = proposal.stops.size
+        return if (count == 1) {
+            c.say(
+                en = "Your itinerary, one stop, about $duration: $list. Shall we start?",
+                es = "Tu itinerario, una parada, unas $duration: $list. ¿Empezamos?",
+                it = "Il tuo itinerario, una tappa, circa $duration: $list. Partiamo?",
+            )
+        } else {
+            c.say(
+                en = "Your itinerary, $count stops in about $duration: $list. Shall we start?",
+                es = "Tu itinerario, $count paradas en unas $duration: $list. ¿Empezamos?",
+                it = "Il tuo itinerario, $count tappe in circa $duration: $list. Partiamo?",
+            )
+        }
+    }
+
+    /**
      * Tras un cambio, solo el cambio y el total nuevo: el itinerario entero ya
      * se oyó y se ve en el mapa.
      */

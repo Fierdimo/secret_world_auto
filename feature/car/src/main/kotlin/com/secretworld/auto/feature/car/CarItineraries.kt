@@ -201,6 +201,9 @@ class CarItineraries internal constructor(
     /** "Siguiente" tocado en el recorrido. */
     fun nextStop(): String? = if (tour != null) advance(context()) else null
 
+    /** «Terminar» tocado en el recorrido: como decirlo. */
+    fun end(): String? = if (tour != null) finish(context()) else null
+
     /**
      * «Itinerarios» tocado en el mapa: los guardados en pantalla, aunque no haya
      * ninguno, que desde ahí también se empieza uno nuevo.
@@ -395,7 +398,7 @@ class CarItineraries internal constructor(
                 conversation.resumed(item.proposal)
                 _view.value = View(item.proposal, tour = null)
                 memory.listed(item.proposal.stops)
-                voice.askBack(Phrasebook.proposeItinerary(c, item.proposal))
+                voice.askBack(Phrasebook.savedItinerary(c, item.proposal))
             }
             ItineraryLibrary.Action.DELETE -> {
                 saved.delete(item.id)

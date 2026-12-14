@@ -19,6 +19,7 @@
     <string name="car_start">Start</string>
     <string name="car_next">Next stop</string>
     <string name="car_now">Now</string>
+    <string name="car_visited">Visited</string>
     <string name="car_lunch">Then lunch</string>
     <plurals name="car_stops">
         <item quantity="one">%d stop</item>
