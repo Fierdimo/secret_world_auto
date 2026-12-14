@@ -94,27 +94,37 @@ class NearbyScreen internal constructor(
     private fun ownMap(map: CarMap): Template {
         val places = companion.nearby.value
         val here = companion.state.value.position
+        // Los ajustes, a mano pero sin ocupar un botón: arriba, en la cabecera.
         val header = Header.Builder()
             .setTitle(carContext.getString(R.string.car_title))
             .setStartHeaderAction(Action.APP_ICON)
+            .addEndHeaderAction(
+                Action.Builder()
+                    .setIcon(icon(carContext, R.drawable.ic_car_settings))
+                    .setOnClickListener { screenManager.push(CarSettingsScreen(carContext)) }
+                    .build(),
+            )
             .build()
         val pane = Pane.Builder()
         val nearest = places.firstOrNull()
         when {
             places.isEmpty() && companion.loading.value -> pane.setLoading(true)
             // Sin sitios de Secret World cerca, lo demás (gasolina, comer) sigue a mano.
-            nearest == null -> pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.car_nothing_near)).build()).addAction(explore())
+            nearest == null -> pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.car_nothing_near)).build()).addAction(explore()).addAction(itineraries())
             else -> {
                 pane.addRow(
                     Row.Builder()
                         .setTitle(carContext.resources.getQuantityString(R.plurals.car_places_around, places.size, places.size))
                         .addText(
-                            android.text.SpannableStringBuilder(carContext.getString(R.string.car_nearest, nearest.name))
-                                .append(" · ").append(distance(here.distanceTo(nearest.position))),
+                            // Sin el nombre: no se sabe lo largo que será, y en una línea cabe la distancia.
+                            android.text.TextUtils.expandTemplate(
+                                carContext.getText(R.string.car_nearest),
+                                distance(here.distanceTo(nearest.position)),
+                            ),
                         )
                         .build(),
                 )
-                pane.addAction(explore())
+                pane.addAction(explore()).addAction(itineraries())
             }
         }
         return MapWithContentTemplate.Builder()
@@ -126,6 +136,12 @@ class NearbyScreen internal constructor(
     private fun explore(): Action = Action.Builder()
         .setTitle(carContext.getString(R.string.car_explore))
         .setOnClickListener { screenManager.push(ExploreScreen(carContext, companion, map, ::showList)) }
+        .build()
+
+    /** «Itinerarios»: los guardados, y desde ahí uno nuevo, sugerido o a mano. */
+    private fun itineraries(): Action = Action.Builder()
+        .setTitle(carContext.getString(R.string.car_itineraries))
+        .setOnClickListener { companion.showItineraries() }
         .build()
 
     /** Todos los sitios de alrededor, en lista. */
@@ -199,7 +215,7 @@ class NearbyScreen internal constructor(
         const val MAX_ON_MAP = 6
 
         /** Alto de la tarjeta de inicio: título, una fila y «Ver lista». */
-        const val CARD_DP = 330f
+        const val CARD_DP = 385f
     }
 }
 

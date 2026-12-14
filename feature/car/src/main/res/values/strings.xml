@@ -32,7 +32,7 @@
     <string name="car_starts_at">Starts at %1$s</string>
     <string name="car_ends_at">Ends at %1$s</string>
     <string name="car_see_stops">See stops</string>
-    <string name="car_nearest">Nearest: %1$s</string>
+    <string name="car_nearest">The nearest is ^1 away</string>
     <plurals name="car_places_around">
         <item quantity="one">%d place around you</item>
         <item quantity="other">%d places around you</item>

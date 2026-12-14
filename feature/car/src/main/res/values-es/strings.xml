@@ -30,7 +30,7 @@
     <string name="car_starts_at">Empieza a las %1$s</string>
     <string name="car_ends_at">Termina a las %1$s</string>
     <string name="car_see_stops">Ver paradas</string>
-    <string name="car_nearest">El más cerca: %1$s</string>
+    <string name="car_nearest">El más cercano está a ^1</string>
     <plurals name="car_places_around">
         <item quantity="one">%d sitio a tu alrededor</item>
         <item quantity="other">%d sitios a tu alrededor</item>

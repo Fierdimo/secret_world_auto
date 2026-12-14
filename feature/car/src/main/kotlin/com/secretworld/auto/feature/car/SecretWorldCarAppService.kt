@@ -66,15 +66,6 @@ class SecretWorldSession : Session() {
         trip = CarTrip.obtain(carContext).also { it.attach() }
         images = CarImages(carContext, lifecycleScope, companion.language)
         if (carContext.carAppApiLevel >= OWN_MAP_API) map = CarMap(carContext, images).also { it.attach() }
-        // Arriba a la derecha, como en Pleos: los itinerarios guardados y los ajustes.
-        map?.menu?.entries = listOf(
-            CarMapMenu.Entry("itineraries", R.drawable.ic_car_route, carContext.getString(R.string.car_itineraries)) {
-                companion.showItineraries()
-            },
-            CarMapMenu.Entry("settings", R.drawable.ic_car_settings, carContext.getString(R.string.car_settings)) {
-                screens().push(CarSettingsScreen(carContext))
-            },
-        )
         // Solo la app en pantalla tiene el micrófono del coche: se vigila mientras se ve.
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
