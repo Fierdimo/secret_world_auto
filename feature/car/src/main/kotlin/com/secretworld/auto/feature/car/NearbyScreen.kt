@@ -205,7 +205,7 @@ internal fun distance(meters: Double): CharSequence {
     val text = SpannableString(" ")
     val value = if (meters < 1_000) Distance.create(meters, Distance.UNIT_METERS) else Distance.create(meters / 1_000, Distance.UNIT_KILOMETERS)
     text.setSpan(DistanceSpan.create(value), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-    return text
+    return distanceColored(text)
 }
 
 internal fun shortSummary(text: String?, maxChars: Int = 240): String? {

@@ -16,7 +16,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.secretworld.auto.domain.Phrasebook
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -96,8 +95,8 @@ class SavedItinerariesScreen internal constructor(
                 .setTitle("${index + 1}. ${plan.stops.first().name}")
                 .setImage(icon(R.drawable.ic_car_route))
                 .addText(
-                    carContext.resources.getQuantityString(R.plurals.car_stops, plan.stops.size, plan.stops.size) +
-                        " · " + Phrasebook.spokenDuration(plan.minutes * 60.0, companion.language),
+                    android.text.SpannableStringBuilder(carContext.resources.getQuantityString(R.plurals.car_stops, plan.stops.size, plan.stops.size))
+                        .append(" · ").append(timeColored(shortDuration(plan.minutes))),
                 )
                 .setOnClickListener { companion.openSaved(index) }
             list.addItem(row.build())

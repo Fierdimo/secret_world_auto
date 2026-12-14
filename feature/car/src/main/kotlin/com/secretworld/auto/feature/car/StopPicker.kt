@@ -24,7 +24,7 @@ internal fun stopPicker(carContext: CarContext, companion: CarCompanion, images:
         candidates.forEach { place ->
             val row = Row.Builder()
                 .setTitle(place.name)
-                .addText(distanceText(here.distanceTo(place.position)))
+                .addText(distance(here.distanceTo(place.position)))
                 .setOnClickListener {
                     // Primero fuera la lista: la propuesta se abre encima de lo que quede.
                     screen.finish()

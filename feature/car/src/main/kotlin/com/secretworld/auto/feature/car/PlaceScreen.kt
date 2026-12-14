@@ -30,7 +30,8 @@ class PlaceScreen(
 
     override fun onGetTemplate(): Template {
         val here = companion.state.value.position
-        val row = Row.Builder().setTitle(distance(here.distanceTo(place.position)))
+        // El título no admite color: la distancia va de texto, debajo del nombre.
+        val row = Row.Builder().setTitle(place.name).addText(distance(here.distanceTo(place.position)))
         shortSummary(companion.textFor(place))?.let(row::addText)
 
         val listen = Action.Builder()
@@ -48,8 +49,9 @@ class PlaceScreen(
             .addAction(go.build())
         if (carContext.carAppApiLevel >= PANE_IMAGE_API) images.icon(place)?.let(pane::setImage)
 
+        // Arriba, dónde está; el nombre va en la fila, con la distancia en color debajo.
         return PaneTemplate.Builder(pane.build())
-            .setTitle(place.name)
+            .setTitle(place.city ?: place.name)
             .setHeaderAction(Action.BACK)
             .build()
     }

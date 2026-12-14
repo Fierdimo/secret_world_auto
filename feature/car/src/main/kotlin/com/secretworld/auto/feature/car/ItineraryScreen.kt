@@ -134,21 +134,16 @@ class ItineraryScreen internal constructor(
         val first = plan.stops.first()
         val last = plan.stops.last()
         val pane = Pane.Builder()
+        // El sitio de título; la hora debajo, en color: los títulos no lo admiten.
         val start = plan.arrivals.firstOrNull()?.let(::clock)
-        pane.addRow(
-            Row.Builder()
-                .setTitle(start?.let { carContext.getString(R.string.car_starts_at, it) } ?: "1. ${first.name}")
-                .addText(first.name)
-                .build(),
-        )
+        val firstRow = Row.Builder().setTitle(first.name)
+        start?.let { firstRow.addText(timeColored(carContext.getString(R.string.car_starts_at, it))) }
+        pane.addRow(firstRow.build())
         if (plan.stops.size > 1) {
             val end = plan.arrivals.lastOrNull()?.let { a -> clock(a + (plan.stays.lastOrNull() ?: 0)) }
-            pane.addRow(
-                Row.Builder()
-                    .setTitle(end?.let { carContext.getString(R.string.car_ends_at, it) } ?: "${plan.stops.size}. ${last.name}")
-                    .addText(last.name)
-                    .build(),
-            )
+            val lastRow = Row.Builder().setTitle(last.name)
+            end?.let { lastRow.addText(timeColored(carContext.getString(R.string.car_ends_at, it))) }
+            pane.addRow(lastRow.build())
         }
         pane.addAction(
             Action.Builder()
@@ -190,10 +185,11 @@ class ItineraryScreen internal constructor(
                     )
                 }
                 plan?.stops?.forEachIndexed { index, stop ->
-                    val text = listOfNotNull(
-                        times(index).takeIf { it.isNotEmpty() },
-                        carContext.getString(R.string.car_lunch).takeIf { plan.mealAfter == index && index < plan.stops.lastIndex },
-                    ).joinToString(" · ")
+                    val text = android.text.SpannableStringBuilder(times(index))
+                    if (plan.mealAfter == index && index < plan.stops.lastIndex) {
+                        if (text.isNotEmpty()) text.append(" · ")
+                        text.append(carContext.getString(R.string.car_lunch))
+                    }
                     val row = Row.Builder()
                         .setTitle("${index + 1}. ${stop.name}")
                         .setOnClickListener { screen.screenManager.push(PlaceScreen(carContext, companion, images, stop, talk)) }
@@ -241,15 +237,15 @@ class ItineraryScreen internal constructor(
             .build()
     }
 
-    /** «10:00 – 11:00 · 1 hora»: cuándo se llega, cuándo se va y lo que se queda uno. */
-    private fun times(index: Int): String {
+    /** «10:00 – 11:00 · 1 h», en color: cuándo se llega, cuándo se va y lo que se queda uno. */
+    private fun times(index: Int): CharSequence {
         val plan = companion.itinerary.value?.proposal ?: return ""
         val arrival = plan.arrivals.getOrNull(index)
         val stay = plan.stays.getOrNull(index)
         return listOfNotNull(
             arrival?.let { a -> stay?.let { "${clock(a)} – ${clock(a + it)}" } ?: clock(a) },
             stay?.let(::shortDuration),
-        ).joinToString(" · ")
+        ).joinToString(" · ").let(::timeColored)
     }
 
     /** Sobre el mapa del coche: cada fila tiene que llevar su sitio y la distancia. */
