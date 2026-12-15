@@ -22,7 +22,8 @@ object Gemma4Download {
     sealed interface State {
         data object Missing : State
         data class Downloading(val percent: Int) : State
-        data class Failed(val reason: String) : State
+        /** [noSpace]: no cabe en el teléfono; insistir no sirve. */
+        data class Failed(val reason: String, val noSpace: Boolean = false) : State
         data object Installed : State
     }
 
@@ -49,7 +50,7 @@ object Gemma4Download {
                 .onSuccess { state.value = State.Installed }
                 .onFailure {
                     Log.e("SWVoice", "no se pudo bajar Gemma 4", it)
-                    state.value = State.Failed(it.message ?: it.toString())
+                    state.value = State.Failed(it.message ?: it.toString(), noSpace = it is NoSpaceException)
                 }
         }
     }

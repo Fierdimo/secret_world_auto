@@ -95,8 +95,8 @@ internal class PackInstaller(private val context: Context) {
         val part = File(target.parentFile, "${target.name}.part")
         val missing = expectedBytes - part.length().coerceAtMost(expectedBytes)
         val free = android.os.StatFs(target.parentFile!!.absolutePath).availableBytes
-        require(free >= missing + FREE_MARGIN_BYTES) {
-            "no cabe: faltan ${(missing + FREE_MARGIN_BYTES - free) / 1_000_000} MB libres"
+        if (free < missing + FREE_MARGIN_BYTES) {
+            throw NoSpaceException("no cabe: faltan ${(missing + FREE_MARGIN_BYTES - free) / 1_000_000} MB libres")
         }
         downloadResuming(url, part, expectedBytes, onProgress) { onFraction((1 - VERIFY_SHARE) * it) }
 
@@ -289,3 +289,6 @@ internal class PackInstaller(private val context: Context) {
         const val FREE_MARGIN_BYTES = 200_000_000L
     }
 }
+
+/** No hay sitio en el disco para lo que se iba a bajar. */
+internal class NoSpaceException(message: String) : Exception(message)

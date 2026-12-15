@@ -62,4 +62,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
+    // La descarga de Gemma 4 sigue con la app cerrada y espera al wifi.
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.core.ktx)
 }
