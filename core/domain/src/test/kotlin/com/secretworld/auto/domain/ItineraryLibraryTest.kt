@@ -65,4 +65,52 @@ class ItineraryLibraryTest {
         assert("Castillo de San Felipe" in said) { said }
         assert(said.endsWith("¿Cuál empezamos?")) { said }
     }
+
+    @Test
+    fun `desde casa empieza en la primera parada a su hora`() {
+        val plan = ItineraryDesigner.startingAt(saved("a", castle, popa).proposal.copy(stays = listOf(40, 20)), 600)
+        assertEquals(600, plan.arrivals.first())
+        assertEquals(600, plan.startMinute)
+        // Termina cuando dice que termina.
+        assertEquals(plan.arrivals.last() + 20, 600 + plan.minutes)
+    }
+
+    @Test
+    fun `sin hora elegida, la comida cae a su hora`() {
+        val plain = saved("a", castle, popa).proposal.copy(stays = listOf(40, 20))
+        assertEquals(600, ItineraryDesigner.usualStart(plain))
+        val lunch = plain.copy(mealAfter = 1)
+        val start = ItineraryDesigner.usualStart(lunch)
+        val plan = ItineraryDesigner.startingAt(lunch, start)
+        val leaves = plan.arrivals[1] + plan.stays[1]
+        assertEquals(true, leaves in ItineraryDesigner.LUNCH_FROM..ItineraryDesigner.LUNCH_FROM + 30)
+        // Muy largo antes de comer: tampoco se madruga de más.
+        assertEquals(480, ItineraryDesigner.usualStart(lunch.copy(stays = listOf(400, 60))))
+    }
+
+    @Test
+    fun `poner y quitar la comida, y el tiempo de una parada`() {
+        val plan = ItineraryDesigner.startingAt(saved("a", castle, museum, popa).proposal.copy(stays = listOf(60, 60, 60)), 660)
+        // Tras cada cambio se vuelve a ver desde casa, como hace el teléfono.
+        fun seen(changed: ItineraryProposal) = ItineraryDesigner.startingAt(changed, 660)
+        val lunch = seen(ItineraryDesigner.withLunch(plan))
+        assertEquals(1, lunch.mealAfter)
+        assertEquals(plan.minutes + ItineraryDesigner.MEAL_MINUTES, lunch.minutes)
+        assertEquals(plan, seen(ItineraryDesigner.withoutMeal(lunch)))
+        // De mañana no se cruza la hora de comer: al terminar.
+        assertEquals(2, ItineraryDesigner.withLunch(ItineraryDesigner.startingAt(plan, 480)).mealAfter)
+        val longer = seen(ItineraryDesigner.staying(plan, museum, 90))
+        assertEquals(listOf(60, 90, 60), longer.stays)
+        assertEquals(plan.minutes + 30, longer.minutes)
+    }
+
+    @Test
+    fun `lo mas conocido antes que lo mas cercano`() {
+        val minor = (1..20).map { place("wiki:m$it", "Calle $it") }
+        val duomo = place("wiki:d", "Catedral de Florencia")
+        val editorial = place("9", "El pasaje secreto")
+        val ranking = listOf(duomo.id) + minor.map { it.id }
+        val best = ItineraryDesigner.highlights(minor + duomo + editorial, ranking, emptySet())
+        assertEquals(setOf(duomo, editorial) + minor.take(11), best.toSet())
+    }
 }

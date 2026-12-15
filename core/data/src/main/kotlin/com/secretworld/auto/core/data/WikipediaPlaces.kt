@@ -9,6 +9,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -38,7 +39,15 @@ class WikipediaPlaces(
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(12, TimeUnit.SECONDS)
         .build(),
+    /**
+     * Lo más conocido de la ciudad, y no lo más cercano: para preparar un viaje
+     * desde casa. Por cercanía, en Florencia salían bustos de museo y no el Duomo.
+     */
+    private val famous: Boolean = false,
 ) {
+
+    /** Con qué nombre se guarda: lo más conocido y lo más cercano no se mezclan. */
+    val cacheKey: String get() = if (famous) "wikidata-famous" else "wikidata"
 
     /** Lo que se encontró alrededor, y cómo se llama la ciudad según Wikipedia. */
     data class Around(val places: List<Place>, val city: String?)
@@ -48,7 +57,7 @@ class WikipediaPlaces(
             runCatching { fetch(position, language, radiusMeters, limit) }.getOrElse { Around(emptyList(), null) }
         }
 
-    /** Un sitio con coordenadas en la Wikipedia de [wiki]. */
+    /** Un sitio con coordenadas en la Wikipedia de [wiki]. [distance], a cuánto está o, por fama, su puesto. */
     private data class Hit(val wiki: VoiceLanguage, val pageId: String, val title: String, val position: Coordinates, val distance: Double)
 
     /**
@@ -61,8 +70,9 @@ class WikipediaPlaces(
      * en ese idioma no hay, el de otro, y la narración lo traduce.
      */
     private suspend fun fetch(position: Coordinates, language: VoiceLanguage, radiusMeters: Int, limit: Int): Around = coroutineScope {
-        val found = VoiceLanguage.entries
-            .map { wiki -> async { wiki to runCatching { nearby(wiki, position, radiusMeters) }.getOrNull() } }
+        // Lo conocido se pregunta solo en el idioma elegido: es el que se va a narrar.
+        val found = (if (famous) listOf(language) else VoiceLanguage.entries)
+            .map { wiki -> async { wiki to runCatching { if (famous) renowned(wiki, position) else nearby(wiki, position, radiusMeters) }.getOrNull() } }
             .awaitAll()
             .mapNotNull { (wiki, result) -> result?.let { wiki to it } }
             .toMap()
@@ -78,7 +88,7 @@ class WikipediaPlaces(
             .groupBy { hit -> entityOf[hit.wiki to hit.pageId] ?: "${hit.wiki.code}:${hit.pageId}" }
             .map { (key, same) -> key to same.minBy { it.distance } }
             .sortedBy { (_, hit) -> hit.distance }
-            .take(limit)
+            .take(if (famous) FAMOUS_LIMIT else limit)
 
         // El título de cada uno en cada idioma, según Wikidata.
         val titles = sitelinks(chosen.map { it.first }.filter { it.startsWith("Q") })
@@ -113,6 +123,8 @@ class WikipediaPlaces(
 
         val places = chosen.mapNotNull { (key, hit) ->
             val (wiki, page) = pages[key] ?: return@mapNotNull null
+            // Una marca con sede en la ciudad también tiene coordenadas: «Gucci».
+            if (famous && BUSINESS.containsMatchIn(page.extract.take(160))) return@mapNotNull null
             Place(
                 id = "${Place.WIKIPEDIA_PREFIX}$key",
                 name = spokenTitle(page.title),
@@ -145,9 +157,7 @@ class WikipediaPlaces(
         val city = all.firstOrNull { it["type"]?.jsonPrimitive?.content == "city" }?.get("title")?.jsonPrimitive?.content
         val hits = all
             .filter { it["type"]?.jsonPrimitive?.content in PLACE_TYPES }
-            .filterNot { hit -> NOT_A_STOP.any { hit["title"]!!.jsonPrimitive.content.contains(it, ignoreCase = true) } }
-            // Un año en el título es casi siempre un evento: «Premundial Femenino CONCACAF 2010».
-            .filterNot { hit -> YEAR.containsMatchIn(hit["title"]!!.jsonPrimitive.content) }
+            .filter { hit -> isStop(hit["title"]!!.jsonPrimitive.content) }
             .map { hit ->
                 Hit(
                     wiki = wiki,
@@ -159,6 +169,55 @@ class WikipediaPlaces(
             }
         return hits to city
     }
+
+    /**
+     * Lo más conocido alrededor: lo que más artículos enlazan, en ese orden. El
+     * buscador de Wikipedia lo ordena y, en la misma petición, da las coordenadas.
+     */
+    private fun renowned(wiki: VoiceLanguage, position: Coordinates): Pair<List<Hit>, String?> {
+        val body = get(
+            api(wiki).newBuilder()
+                .addQueryParameter("action", "query")
+                .addQueryParameter("generator", "search")
+                .addQueryParameter("gsrsearch", "nearcoord:${FAMOUS_KM}km,${position.latitude},${position.longitude}")
+                .addQueryParameter("gsrsort", "incoming_links_desc")
+                .addQueryParameter("gsrlimit", "100")
+                .addQueryParameter("prop", "coordinates")
+                .addQueryParameter("coprop", "type")
+                .addQueryParameter("colimit", "max")
+                .addQueryParameter("format", "json")
+                .build().toString(),
+        )
+        return ranked(wiki, body)
+    }
+
+    /** Los sitios de la respuesta, del más enlazado al menos, y la ciudad. */
+    internal fun rankedTitles(wiki: VoiceLanguage, body: String): Pair<List<String>, String?> =
+        ranked(wiki, body).let { (hits, city) -> hits.sortedBy { it.distance }.map { it.title } to city }
+
+    private fun ranked(wiki: VoiceLanguage, body: String): Pair<List<Hit>, String?> {
+        val all = json.parseToJsonElement(body).jsonObject["query"]?.jsonObject?.get("pages")?.jsonObject.orEmpty().values
+            .map { it.jsonObject }
+            .sortedBy { it["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: Int.MAX_VALUE }
+        fun typeOf(page: JsonObject) = page["coordinates"]?.jsonArray?.firstOrNull()?.jsonObject?.get("type")?.jsonPrimitive?.content
+        val city = all.firstOrNull { typeOf(it) in CITY_TYPES }?.get("title")?.jsonPrimitive?.content
+        val hits = all.mapIndexedNotNull { rank, page ->
+            val title = page["title"]?.jsonPrimitive?.content ?: return@mapIndexedNotNull null
+            val at = page["coordinates"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@mapIndexedNotNull null
+            if (typeOf(page) !in PLACE_TYPES || !isStop(title)) return@mapIndexedNotNull null
+            Hit(
+                wiki = wiki,
+                pageId = page["pageid"]!!.jsonPrimitive.content,
+                title = title,
+                position = Coordinates(at["lat"]!!.jsonPrimitive.content.toDouble(), at["lon"]!!.jsonPrimitive.content.toDouble()),
+                distance = rank.toDouble(),
+            )
+        }
+        return hits to city
+    }
+
+    // Un año en el título es casi siempre un evento: «Premundial Femenino CONCACAF 2010».
+    private fun isStop(title: String): Boolean = NOT_A_STOP.none { title.contains(it, ignoreCase = true) } && !YEAR.containsMatchIn(title)
 
     /** El elemento de Wikidata de cada página, por su id. */
     private fun entities(wiki: VoiceLanguage, pageIds: List<String>): Map<String, String> =
@@ -256,6 +315,11 @@ class WikipediaPlaces(
         const val USER_AGENT = "SecretWorldAuto/0.1 (https://sworld.co.uk; bench build)"
         const val RADIUS_M = 10_000
         const val LIMIT = 20
+        /** Lo más conocido: más sitios y sin salir de la ciudad. */
+        const val FAMOUS_LIMIT = 40
+        const val FAMOUS_KM = 8
+        val CITY_TYPES = setOf("city", "adm3rd")
+        val BUSINESS = Regex("\\b(empresa|compañía|casa de moda|marca|company|fashion house|brand|azienda|casa di moda|marchio)\\b", RegexOption.IGNORE_CASE)
         /** Páginas o elementos por petición, lo que admite la API. */
         const val MAX_IDS = 50
         /** Introducciones por petición: la API no da más de 20 de una vez. */
@@ -274,7 +338,7 @@ class WikipediaPlaces(
             "Conferencia", "Conference", "Conferenza", "Cumbre", "Summit", "Vertice",
             "Campeonato", "Championship", "Campionato", "Premundial", "Mundial", "World Cup",
             "Copa ", "Coppa ", "Torneo", "Tournament", "Festival", "Juegos ", "Games", "Giochi",
-            "Concurso", "Contest", "Concorso", "Elecciones", "Election", "Elezioni",
+            "Concurso", "Contest", "Concorso", "Elecciones", "Election", "Elezioni", "Conspiración", "Conspiracy", "Congiura",
         )
         /** Un año de cuatro cifras como palabra. */
         val YEAR = Regex("\\b(1[5-9]|20)\\d{2}\\b")

@@ -95,6 +95,32 @@ class NominatimAreas(
             }.onFailure { Log.w(TAG, "sitio «$name»: ${it.message}") }.getOrDefault(emptyList())
         }
 
+    /** Ciudades y pueblos de cualquier parte por las primeras letras, o `null` si no se pudo preguntar. */
+    suspend fun cities(query: String, language: VoiceLanguage): List<City>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val url = endpoints.photon()
+                .addQueryParameter("q", query)
+                .addQueryParameter("limit", "6")
+                .addQueryParameter("layer", "city")
+                .apply { if (language.code in PHOTON_LANGUAGES) addQueryParameter("lang", language.code) }
+                .build()
+            val body = get(url.toString()) ?: return@runCatching null
+            json.parseToJsonElement(body).jsonObject["features"]?.jsonArray.orEmpty().mapNotNull { element ->
+                val feature = element.jsonObject
+                val properties = feature["properties"]?.jsonObject ?: return@mapNotNull null
+                fun field(key: String) = properties[key]?.jsonPrimitive?.content
+                val coordinates = feature["geometry"]?.jsonObject?.get("coordinates")?.jsonArray ?: return@mapNotNull null
+                val lon = coordinates.getOrNull(0)?.jsonPrimitive?.content?.toDoubleOrNull() ?: return@mapNotNull null
+                val lat = coordinates.getOrNull(1)?.jsonPrimitive?.content?.toDoubleOrNull() ?: return@mapNotNull null
+                City(
+                    name = field("name") ?: return@mapNotNull null,
+                    detail = listOfNotNull(field("state"), field("country")).distinct().joinToString().ifEmpty { null },
+                    position = Coordinates(lat, lon),
+                )
+            }
+        }.onFailure { Log.w(TAG, "ciudad: ${it.message}") }.getOrNull()
+    }
+
     /** Lo encontrado se recuerda mientras la app vive: los barrios no se mueven. */
     private val found = HashMap<String, Area>()
 

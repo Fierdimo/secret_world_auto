@@ -281,6 +281,9 @@ object ItineraryDesigner {
     /** La hora de comer: si el plan la cruza, se para. Minutos desde medianoche. */
     const val LUNCH_FROM = 13 * 60
 
+    /** Por buen sitio que haya, antes de las doce no se come. */
+    private const val LUNCH_EARLIEST = 12 * 60
+
     /** Lo que se puede adelantar o atrasar la comida para tener dónde. */
     const val MEAL_SHIFT = 90
 
@@ -471,13 +474,33 @@ object ItineraryDesigner {
     }
 
     /**
+     * El plan visto desde casa: se empieza en la primera parada a [minute], sin
+     * contar el viaje hasta ella, que aún no se sabe desde dónde será.
+     */
+    fun startingAt(proposal: ItineraryProposal, minute: Int): ItineraryProposal {
+        val first = proposal.stops.firstOrNull() ?: return proposal
+        // Ningún trayecto se cuenta como cero: el de la primera a sí misma, que aquí no existe, se descuenta.
+        val none = Phrasebook.drivingMinutes(0.0)
+        val plan = rebuild(proposal.copy(from = first.position, startMinute = minute - none), proposal.stops, staysOf(proposal))
+        return plan.copy(startMinute = minute, minutes = plan.minutes - none)
+    }
+
+    /** Una hora de empezar razonable: por la mañana y, si se come de camino, la que deja la comida a su hora. */
+    fun usualStart(proposal: ItineraryProposal): Int {
+        val meal = proposal.mealAfter?.takeIf { it in proposal.stops.indices } ?: return USUAL_START
+        val plan = startingAt(proposal, 0)
+        val start = LUNCH_FROM + 30 - (plan.arrivals[meal] + plan.stays[meal])
+        return (start / 15 * 15).coerceIn(EARLIEST_START, LUNCH_FROM)
+    }
+
+    /**
      * Tras qué paradas se puede comer, por orden de preferencia: la prevista y,
      * por si allí no hay dónde, las que se dejan a una hora parecida.
      */
     fun mealSlots(proposal: ItineraryProposal): List<Int> {
         val planned = proposal.mealAfter ?: return emptyList()
         val others = proposal.stops.indices
-            .filter { it != planned && mealShift(proposal, it) <= MEAL_SHIFT }
+            .filter { it != planned && mealShift(proposal, it) <= MEAL_SHIFT && proposal.arrivals.getOrElse(it) { LUNCH_FROM } + (proposal.stays.getOrNull(it) ?: 0) >= LUNCH_EARLIEST }
             .sortedBy { mealShift(proposal, it) }
         return listOf(planned) + others
     }
@@ -523,6 +546,35 @@ object ItineraryDesigner {
         val changed = proposal.copy(meal = MealPlan(listOf(place) + (meal.options - place)))
         return rebuild(changed, proposal.stops, staysOf(proposal))
     }
+
+    /**
+     * Lo mejor de [places] para preparar un viaje desde casa: lo editorial, y de
+     * Wikipedia lo más conocido —[ranking], del más al menos— que encaja con
+     * [interests]. Sin esto se elige lo más cercano al centro, aunque al lado esté
+     * el Duomo. Lo conocido que no encaja va también: completa si falta.
+     */
+    fun highlights(places: List<Place>, ranking: List<String>, interests: Set<Interest>): List<Place> {
+        val rank = ranking.withIndex().associate { (index, id) -> id to index }
+        val known = places.filter { it.id in rank }.sortedBy { rank.getValue(it.id) }
+        val best = (known.filter { interests.isEmpty() || matches(it, interests) }.take(HIGHLIGHTS) + known.take(HIGHLIGHTS)).mapTo(HashSet()) { it.id }
+        return places.filter { it.id !in rank || it.id in best }
+    }
+
+    /** Con parada para comer, tras la visita que termina pasada la hora; si ninguna, tras la última. Falta buscar dónde. */
+    fun withLunch(proposal: ItineraryProposal): ItineraryProposal {
+        if (proposal.mealAfter != null || proposal.stops.isEmpty()) return proposal
+        val stays = staysOf(proposal)
+        val after = proposal.arrivals.indices.firstOrNull { proposal.arrivals[it] + stays[it] >= LUNCH_FROM } ?: proposal.stops.lastIndex
+        return rebuild(proposal.copy(mealAfter = after, meal = null), proposal.stops, stays)
+    }
+
+    /** Sin parar a comer. */
+    fun withoutMeal(proposal: ItineraryProposal): ItineraryProposal =
+        rebuild(proposal.copy(mealAfter = null, meal = null), proposal.stops, staysOf(proposal))
+
+    /** [minutes] en una parada, dichos tal cual. */
+    fun staying(proposal: ItineraryProposal, place: Place, minutes: Int): ItineraryProposal =
+        rebuild(proposal, proposal.stops, staysOf(proposal).mapIndexed { i, stay -> if (proposal.stops[i].id == place.id) minutes.coerceAtLeast(MIN_STAY) else stay })
 
     /** Las estancias de la propuesta; si es antigua y no las trae, las de siempre. */
     private fun staysOf(proposal: ItineraryProposal): List<Int> {
@@ -578,16 +630,18 @@ object ItineraryDesigner {
     private fun crossesLunch(startMinute: Int, budget: Int): Boolean =
         budget >= 3 * 60 && startMinute < LUNCH_FROM + 30 && startMinute + budget > LUNCH_FROM
 
-    /** Tras la parada en la que el reloj pasa de la una; si nunca pasa, a mitad. */
+    /** Tras la parada en la que el reloj pasa de la una; si nunca pasa, de las doce y media; y si tampoco, a mitad. */
     private fun mealIndex(from: Coordinates, stops: List<Place>, pace: Pace, startMinute: Int): Int {
+        var late: Int? = null
         var clock = startMinute
         var here = from
         stops.forEachIndexed { index, stop ->
             clock += Phrasebook.drivingMinutes(here.distanceTo(stop.position)) + stopMinutes(stop, pace)
             here = stop.position
             if (clock >= LUNCH_FROM) return index
+            if (late == null && clock >= LUNCH_FROM - 30) late = index
         }
-        return (stops.size - 1) / 2
+        return late ?: ((stops.size - 1) / 2)
     }
 
     private fun matches(place: Place, interests: Set<Interest>): Boolean =
@@ -612,6 +666,12 @@ object ItineraryDesigner {
         Pace.NORMAL -> NORMAL_STOPS
         Pace.PACKED -> 10
     }
+
+    /** Entre cuántos de los más conocidos se elige: el doble de las paradas de un día. */
+    private const val HIGHLIGHTS = 12
+
+    private const val USUAL_START = 10 * 60
+    private const val EARLIEST_START = 8 * 60
 
     private const val MIN_MATCHING = 2
     /** Por muy poco tiempo que se pida, una parada no baja de esto. */

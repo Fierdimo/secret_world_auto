@@ -152,7 +152,7 @@ private fun Progress(index: Int, count: Int) {
     val label = stringResource(R.string.welcome_step, index + 1, count)
     Row(
         Modifier
-            .widthIn(max = MAX_WIDTH)
+            .widthIn(max = READING_WIDTH)
             .fillMaxWidth()
             .padding(horizontal = 24.dp, vertical = 16.dp)
             .clearAndSetSemantics { contentDescription = label },
@@ -301,7 +301,7 @@ private fun StepPage(
     secondary: Pair<String, () -> Unit>? = null,
     extra: @Composable () -> Unit = {},
 ) {
-    Column(Modifier.widthIn(max = MAX_WIDTH).fillMaxSize().padding(horizontal = 28.dp)) {
+    Column(Modifier.widthIn(max = READING_WIDTH).fillMaxSize().padding(horizontal = 28.dp)) {
         // Centrado si cabe; si no, se desplaza.
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             Column(
@@ -403,4 +403,4 @@ internal fun rememberDownload(then: () -> Unit = {}): () -> Unit {
 }
 
 /** En una tableta o en horizontal, la lectura no se estira de lado a lado. */
-private val MAX_WIDTH = 480.dp
+private val READING_WIDTH = 480.dp

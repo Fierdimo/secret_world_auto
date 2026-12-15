@@ -17,10 +17,10 @@ import okhttp3.OkHttpClient
 
 /**
  * De dónde salen las fotos: se buscan, se bajan y se quedan en el disco. Una sola
- * para toda la app: la pantalla ([CarImages]) y lo que se guarda para cuando no
+ * para toda la app: la pantalla del coche ([CarImages]), la del teléfono y lo que se guarda para cuando no
  * haya red ([CarOffline]) usan la misma caché.
  */
-internal class CarPhotos private constructor(private val context: Context) {
+class CarPhotos private constructor(private val context: Context) {
 
     private val prefs = context.getSharedPreferences("car_place_images", Context.MODE_PRIVATE)
 
@@ -47,12 +47,12 @@ internal class CarPhotos private constructor(private val context: Context) {
         }
         .build()
 
-    /** La foto de [place], lista para el coche, o `null` si no hay o no se pudo traer. */
-    suspend fun load(place: Place, language: VoiceLanguage): Bitmap? {
+    /** La foto de [place], lista para el coche, o `null` si no hay o no se pudo traer. El teléfono la pide más grande. */
+    suspend fun load(place: Place, language: VoiceLanguage, sizePx: Int = SIZE_PX): Bitmap? {
         val url = urlOf(place, language) ?: return null
         val request = ImageRequest.Builder(context)
             .data(url)
-            .size(SIZE_PX)
+            .size(sizePx)
             // Un mapa de bits en la GPU no se puede mandar al coche.
             .allowHardware(false)
             .build()

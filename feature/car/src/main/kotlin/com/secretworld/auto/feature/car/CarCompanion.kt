@@ -652,13 +652,3 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         const val OFFER_MS = 30_000L
     }
 }
-
-/**
- * Lo que de verdad está alrededor de [position]. Si no hay ni red ni nada
- * guardado, el catálogo contesta con su respaldo, que es Roma: en Cartagena no
- * son sitios cercanos.
- */
-internal fun CatalogueRepository.Result.around(position: Coordinates): List<Place> =
-    places.filter { position.distanceTo(it.position) <= AROUND_M }
-
-private const val AROUND_M = 50_000.0

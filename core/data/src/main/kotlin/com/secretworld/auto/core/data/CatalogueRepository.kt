@@ -38,7 +38,16 @@ class CatalogueRepository(
         val places: List<Place>,
         val source: Source,
         val failure: String? = null,
-    )
+        /** Los ids de Wikipedia en el orden en que los dio: con `famous`, del más conocido al menos. */
+        val ranking: List<String> = emptyList(),
+    ) {
+        /**
+         * Solo lo que de verdad está por [position]: sin red y sin nada guardado, el
+         * catálogo contesta con su respaldo, que es Roma, y en Cartagena no son
+         * sitios cercanos.
+         */
+        fun around(position: Coordinates): List<Place> = places.filter { position.distanceTo(it.position) <= NEAR_ENOUGH_METERS }
+    }
 
     private val texts = mutableMapOf<String, String>()
     private var lastKey: String? = null
@@ -109,7 +118,7 @@ class CatalogueRepository(
         val around = cache?.let { store ->
             // Wikipedia también por zona: la ciudad no se mueve de sitio.
             // "wikidata": los de antes, uno por Wikipedia, no se mezclan con los de ahora.
-            val places = store.around(position, "wikidata", language) { wiki.around(position, language).places }
+            val places = store.around(position, wiki.cacheKey, language) { wiki.around(position, language).places }
             WikipediaPlaces.Around(places, places.firstNotNullOfOrNull { it.city })
         } ?: wiki.around(position, language)
         if (around.places.isEmpty()) return catalogue
@@ -125,10 +134,11 @@ class CatalogueRepository(
             // El catálogo trae ciudad; Wikipedia la sabe aparte. Que todos digan la misma.
             .map { if (it.city == null) it.copy(city = nearEnough.firstOrNull()?.city ?: around.city) else it }
         val merged = (nearEnough + extra).sortedBy { position.distanceTo(it.position) }
+        val ranking = around.places.map { it.id }
         return if (nearEnough.isEmpty()) {
-            Result(merged, Source.POI, catalogue.failure)
+            Result(merged, Source.POI, catalogue.failure, ranking)
         } else {
-            Result(merged, catalogue.source, catalogue.failure)
+            Result(merged, catalogue.source, catalogue.failure, ranking)
         }
     }
 

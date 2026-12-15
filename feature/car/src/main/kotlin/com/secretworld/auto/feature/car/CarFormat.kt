@@ -15,7 +15,7 @@ internal const val OWN_MAP_API = 7
  * tarjetas del coche la letra es grande y no se puede cambiar: cuanto más corto
  * el texto, mejor se lee.
  */
-internal fun shortDuration(minutes: Int): String {
+fun shortDuration(minutes: Int): String {
     val hours = minutes / 60
     val rest = minutes % 60
     return when {
@@ -26,7 +26,7 @@ internal fun shortDuration(minutes: Int): String {
 }
 
 /** La distancia en texto, para la etiqueta del mapa: «350 m», «1,2 km», «14 km». */
-internal fun distanceText(meters: Double, locale: Locale = Locale.getDefault()): String = when {
+fun distanceText(meters: Double, locale: Locale = Locale.getDefault()): String = when {
     meters < 1_000 -> "${(meters / 10).toInt() * 10} m"
     meters < 10_000 -> "%.1f km".format(locale, meters / 1_000)
     else -> "${(meters / 1_000).toInt()} km"

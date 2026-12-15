@@ -57,6 +57,8 @@ tasks.named("preBuild") { dependsOn(syncVoiceAssets) }
 
 dependencies {
     implementation(project(":feature:car"))
+    // Los itinerarios guardados: los mismos que en el coche.
+    implementation(project(":core:data"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
@@ -65,4 +67,6 @@ dependencies {
     // La descarga de Gemma 4 sigue con la app cerrada y espera al wifi.
     implementation(libs.androidx.work.runtime)
     implementation(libs.androidx.core.ktx)
+    // Arrastrar las paradas para cambiarlas de orden.
+    implementation(libs.reorderable)
 }

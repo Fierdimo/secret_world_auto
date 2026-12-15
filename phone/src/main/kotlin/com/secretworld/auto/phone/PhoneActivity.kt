@@ -2,12 +2,15 @@ package com.secretworld.auto.phone
 
 import android.app.LocaleManager
 import android.content.Context
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,15 +53,18 @@ import java.util.Locale
 
 /**
  * El móvil: la primera vez, la bienvenida ([Welcome]) deja listos los permisos y
- * Gemma 4, más cómodo aquí que en el coche. Después guarda los ajustes que obedece el coche. Con Android Auto conectado,
- * abrirla la trae también a la pantalla del coche.
+ * Gemma 4, más cómodo aquí que en el coche. Después, los itinerarios guardados y,
+ * detrás de un icono, los ajustes que obedece el coche ([Home]). Con Android Auto
+ * conectado, abrirla la trae también a la pantalla del coche.
  */
 class PhoneActivity : ComponentActivity() {
 
+    private val plans: PlanModel by viewModels()
     private var permits by mutableStateOf(Permits(Permits.Location.NONE, mic = false))
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        // La app es siempre oscura: la hora y la batería, en claro.
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         permits = Permits.of(this)
         val prefs = getSharedPreferences(FILE, MODE_PRIVATE)
@@ -79,7 +85,7 @@ class PhoneActivity : ComponentActivity() {
                         },
                     )
                 } else {
-                    Settings(permitted = permits.complete, onAllow = { steps = missingPermits(permits).map { it.name } })
+                    Home(plans, permitted = permits.complete, onAllow = { steps = missingPermits(permits).map { it.name } })
                 }
             }
         }
@@ -102,9 +108,9 @@ class PhoneActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Settings(permitted: Boolean, onAllow: () -> Unit) {
+internal fun Settings(permitted: Boolean, onAllow: () -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
-    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.app_name)) }) }) { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.trips_settings)) }, navigationIcon = { BackButton(onBack) }) }) { padding ->
         Column(
             Modifier
                 .fillMaxSize()
@@ -112,15 +118,7 @@ private fun Settings(permitted: Boolean, onAllow: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 24.dp),
         ) {
-            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(
-                        stringResource(if (permitted) R.string.phone_ready else R.string.phone_location),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-                    if (!permitted) Button(onClick = onAllow) { Text(stringResource(R.string.phone_allow)) }
-                }
-            }
+            PhoneCard(permitted, onAllow)
 
             Section(R.string.settings_voice)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) LanguageChoice(context)
@@ -138,6 +136,20 @@ private fun Settings(permitted: Boolean, onAllow: () -> Unit) {
                     onValueChange = { CarSettings.setPassingCues(context, it) },
                 ),
             )
+        }
+    }
+}
+
+/** Cómo se usa en el coche o, si falta algún permiso, pedirlo. */
+@Composable
+internal fun PhoneCard(permitted: Boolean, onAllow: () -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text(
+                stringResource(if (permitted) R.string.phone_ready else R.string.phone_location),
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            if (!permitted) Button(onClick = onAllow) { Text(stringResource(R.string.phone_allow)) }
         }
     }
 }

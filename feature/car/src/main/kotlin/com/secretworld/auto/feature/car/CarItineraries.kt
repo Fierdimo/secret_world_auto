@@ -3,6 +3,7 @@ package com.secretworld.auto.feature.car
 import android.content.Context
 import android.util.Log
 import com.secretworld.auto.core.data.CatalogueRepository
+import com.secretworld.auto.core.data.MealFinder
 import com.secretworld.auto.core.data.NominatimAreas
 import com.secretworld.auto.core.data.OsmPlaceSearch
 import com.secretworld.auto.core.data.SavedItineraries
@@ -32,7 +33,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalTime
 
 /**
@@ -125,7 +125,7 @@ class CarItineraries internal constructor(
     private var lunchOffered = false
     /** Donde se fue a comer, hasta seguir con la siguiente parada. */
     private var eating: Place? = null
-    private val food = OsmPlaceSearch(areas, language)
+    private val meals = MealFinder(OsmPlaceSearch(areas, language))
     private var foodJob: Job? = null
     private var moveOnJob: Job? = null
 
@@ -396,7 +396,7 @@ class CarItineraries internal constructor(
                 // Lo que se narra tiene que estar en el idioma del conductor: en el
                 // coche no hay modelo que traduzca.
                 .filter { it.contentLanguage == null || it.contentLanguage == language }
-            val proposal = withFood(ItineraryDesigner.plan(from, candidates, request, profiles.load(), nowMinute()))
+            val proposal = meals.complete(ItineraryDesigner.plan(from, candidates, request, profiles.load(), nowMinute()))
             Log.i(TAG, "$request → ${proposal.stops.size} paradas, ${proposal.minutes} min, comida tras ${proposal.mealAfter} en ${proposal.meal?.place?.name ?: proposal.meal}")
             if (proposal.stops.isEmpty()) {
                 conversation.reset()
@@ -412,30 +412,12 @@ class CarItineraries internal constructor(
         }
     }
 
-    /**
-     * Dónde comer, pensado al armarlo: cerca de la parada tras la que toca o de
-     * otra a una hora parecida, donde menos rodeo dé. Si no hay en ninguna, se
-     * apunta que no hay, para decirlo antes de salir. Sin red se queda como estaba.
-     */
-    private suspend fun withFood(proposal: ItineraryProposal): ItineraryProposal {
-        val planned = proposal.mealAfter ?: return proposal
-        return withTimeoutOrNull(FOOD_MS) {
-            val found = ItineraryDesigner.mealSlots(proposal).take(FOOD_SLOTS).associateWith { slot ->
-                food.food(proposal.stops[slot].position, FOOD_NEAR_M) ?: return@withTimeoutOrNull proposal
-            }
-            ItineraryDesigner.withBestMeal(proposal, found)?.let { return@withTimeoutOrNull it }
-            // Cerca de ninguna: lo que haya a unos minutos en coche de la prevista, o nada.
-            val wider = food.food(proposal.stops[planned].position, FOOD_FAR_M) ?: return@withTimeoutOrNull proposal
-            ItineraryDesigner.withMeal(proposal, planned, wider)
-        } ?: proposal
-    }
-
-    /** Lo mismo con uno que ya está a la vista —cambiado o guardado—, sin hacerlo esperar. */
+    /** Busca dónde comer en uno que ya está a la vista —cambiado o guardado—, sin hacerlo esperar. */
     private fun seekFood(proposal: ItineraryProposal) {
         foodJob?.cancel()
         if (proposal.mealAfter == null || proposal.meal != null) return
         foodJob = scope.launch {
-            val found = withFood(proposal)
+            val found = meals.complete(proposal)
             if (found != proposal) replace(proposal, found)
         }
     }
@@ -750,13 +732,5 @@ class CarItineraries internal constructor(
 
         /** A esta distancia de la parada se da por llegado: el GPS de un coche no afina más. */
         const val ARRIVAL_METERS = 150.0
-
-        /** Comer «cerca» de una parada: andando. Y si no lo hay, a unos minutos en coche. */
-        const val FOOD_NEAR_M = 1_000.0
-        const val FOOD_FAR_M = 4_000.0
-
-        /** Tras cuántas paradas se mira, y lo que se espera por ello antes de proponer. */
-        const val FOOD_SLOTS = 3
-        const val FOOD_MS = 6_000L
     }
 }

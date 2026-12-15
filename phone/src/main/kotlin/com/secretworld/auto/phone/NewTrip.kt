@@ -1,0 +1,264 @@
+package com.secretworld.auto.phone
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.secretworld.auto.domain.Interest
+import com.secretworld.auto.feature.car.R as CarR
+
+/**
+ * Un viaje nuevo: a dónde, cuánto tiempo y qué apetece. Lo propone Secret World
+ * o se eligen las paradas a mano; las dos cosas acaban en el mismo sendero, que
+ * se puede cambiar antes de guardarlo.
+ */
+@Composable
+internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onBack: () -> Unit) {
+    LaunchedEffect(model.draft) { if (model.draft != null) onDraft() }
+    if (model.status == PlanModel.Status.PLANNING) {
+        BackHandler { model.cancel() }
+        Planning(model.form.city?.name.orEmpty(), stage)
+        return
+    }
+    val form = model.form
+    var timing by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().imePadding()) {
+        Row(
+            Modifier.statusBarsPadding().fillMaxWidth().height(HEADER).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BackButton(onBack)
+            Text(
+                stringResource(R.string.new_title),
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+        Column(
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .widthIn(max = MAX_WIDTH)
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(28.dp),
+        ) {
+            Question(R.string.new_where) { Where(model) }
+            Question(CarR.string.car_how_long) {
+                HOURS.forEach { hours ->
+                    Choice(pluralStringResource(CarR.plurals.car_hours, hours, hours), form.hours == hours) { model.change(form.copy(hours = hours)) }
+                }
+                Choice(stringResource(CarR.string.car_all_day), form.hours == null) { model.change(form.copy(hours = null)) }
+            }
+            Question(CarR.string.car_what_you_like) {
+                Choice(stringResource(CarR.string.car_like_all), form.interests.isEmpty()) { model.change(form.copy(interests = emptySet())) }
+                Interest.entries.forEach { interest ->
+                    val on = interest in form.interests
+                    Choice(stringResource(nameOf(interest)), on) {
+                        model.change(form.copy(interests = if (on) form.interests - interest else form.interests + interest))
+                    }
+                }
+            }
+            StartPill(form.start) { timing = true }
+        }
+        // Eligiendo ciudad, el sitio es para las ciudades.
+        if (model.suggestions.isEmpty()) Column(
+            Modifier.align(Alignment.CenterHorizontally).widthIn(max = MAX_WIDTH).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val problem = when (model.status) {
+                PlanModel.Status.NOTHING -> R.string.new_nothing
+                PlanModel.Status.OFFLINE -> R.string.new_offline
+                PlanModel.Status.NO_LOCATION -> R.string.new_no_location
+                else -> null
+            }
+            problem?.let {
+                Text(
+                    stringResource(it),
+                    Modifier.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Button(model::propose, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = form.city != null) {
+                Text(stringResource(R.string.new_propose), style = MaterialTheme.typography.titleMedium)
+            }
+            TextButton(model::byHand, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = form.city != null) {
+                Text(stringResource(R.string.new_by_hand), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+    if (timing) {
+        StartDialog(form.start, onDismiss = { timing = false }) {
+            timing = false
+            model.change(form.copy(start = it))
+        }
+    }
+}
+
+/** La ciudad, escrita o elegida de lo que se va encontrando; o donde se está. */
+@Composable
+private fun Where(model: PlanModel) {
+    val form = model.form
+    val focus = LocalFocusManager.current
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = form.query,
+            onValueChange = model::type,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.new_city)) },
+            leadingIcon = { Icon(painterResource(R.drawable.ic_place), contentDescription = null) },
+            trailingIcon = if (form.city == null) null else ({ Icon(painterResource(R.drawable.ic_done), contentDescription = null, tint = Gold) }),
+            singleLine = true,
+            shape = RoundedCornerShape(20.dp),
+            textStyle = MaterialTheme.typography.titleLarge,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions {
+                model.suggestions.firstOrNull()?.let(model::pick)
+                focus.clearFocus()
+            },
+        )
+        model.suggestions.forEach { city ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable {
+                        model.pick(city)
+                        focus.clearFocus()
+                    }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text(city.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                city.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        if (form.query.isEmpty() && model.canLocate) {
+            val here = stringResource(R.string.new_here)
+            Choice(here, selected = false) {
+                focus.clearFocus()
+                model.here(here)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Question(title: Int, answers: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            stringResource(title),
+            Modifier.semantics { heading() },
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { answers() }
+    }
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+        modifier = Modifier.heightIn(min = 48.dp),
+        shape = CircleShape,
+        colors = FilterChipDefaults.filterChipColors(
+            labelColor = MaterialTheme.colorScheme.onBackground,
+            selectedContainerColor = Gold,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+    )
+}
+
+/** Mientras se arma: la cerradura con luz dentro y el radar buscando. */
+@Composable
+private fun Planning(city: String, stage: Dp) {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER
+    Column(Modifier.fillMaxSize()) {
+        Keyhole({ PEEKING }, top, Modifier.fillMaxWidth().height(stage)) { Glow() }
+        Text(
+            stringResource(R.string.new_planning, city),
+            Modifier.fillMaxWidth().padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** La luz que sale de la cerradura cuando aún no hay viaje detrás. */
+@Composable
+internal fun Glow() {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFF6CF7A), Color(0xFF8A5F1C), Night))))
+}
+
+private fun nameOf(interest: Interest): Int = when (interest) {
+    Interest.HISTORY -> CarR.string.car_like_history
+    Interest.ART -> CarR.string.car_like_art
+    Interest.RELIGION -> CarR.string.car_like_religion
+    Interest.NATURE -> CarR.string.car_like_nature
+    Interest.CITY -> CarR.string.car_like_city
+}
+
+private val HOURS = listOf(2, 3, 4, 6)
