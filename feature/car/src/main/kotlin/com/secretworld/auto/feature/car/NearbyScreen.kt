@@ -75,7 +75,7 @@ class NearbyScreen internal constructor(
             }
         }
         lifecycleScope.launch {
-            combine(companion.nearby, companion.loading, images.loaded, companion.itinerary) { places, _, _, _ -> places }
+            combine(companion.nearby, companion.loading, images.loaded, companion.itinerary, companion.online) { places, _, _, _, _ -> places }
                 .conflate()
                 .collect { places ->
                     images.request(places)
@@ -133,6 +133,12 @@ class NearbyScreen internal constructor(
                 pane.addAction(explore())
             }
             places.isEmpty() && companion.loading.value -> pane.setLoading(true)
+            nearest == null && !companion.online.value -> pane.addRow(
+                Row.Builder()
+                    .setTitle(carContext.getString(R.string.car_offline))
+                    .addText(carContext.getString(R.string.car_offline_detail))
+                    .build(),
+            ).addAction(explore()).addAction(itineraries())
             // Sin sitios de Secret World cerca, lo demás (gasolina, comer) sigue a mano.
             nearest == null -> pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.car_nothing_near)).build()).addAction(explore()).addAction(itineraries())
             else -> {
@@ -181,7 +187,7 @@ class NearbyScreen internal constructor(
                 val here = companion.state.value.position
                 val list = ItemList.Builder()
                 val places = companion.nearby.value
-                if (places.isEmpty()) list.setNoItemsMessage(carContext.getString(R.string.car_nothing_near))
+                if (places.isEmpty()) list.setNoItemsMessage(carContext.getString(emptyMessage(companion, R.string.car_nothing_near)))
                 places.forEach { place ->
                     val row = Row.Builder()
                         .setTitle(place.name)
@@ -205,7 +211,7 @@ class NearbyScreen internal constructor(
         if (places.isEmpty() && companion.loading.value) return builder.setLoading(true).build()
 
         val list = ItemList.Builder()
-        if (places.isEmpty()) list.setNoItemsMessage(carContext.getString(R.string.car_nothing_near))
+        if (places.isEmpty()) list.setNoItemsMessage(carContext.getString(emptyMessage(companion, R.string.car_nothing_near)))
         places.forEach { place ->
             // La plantilla no admite marcador e imagen a la vez en una fila: la foto va
             // dentro del marcador, que se ve en el mapa y en la fila.
@@ -255,6 +261,9 @@ internal fun distance(meters: Double, colored: Boolean = true): CharSequence {
     text.setSpan(DistanceSpan.create(value), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     return if (colored) distanceColored(text) else text
 }
+
+/** Por qué no hay nada en una lista: porque no lo hay, o porque no hay red para saberlo. */
+internal fun emptyMessage(companion: CarCompanion, none: Int): Int = if (companion.online.value) none else R.string.car_offline
 
 internal fun shortSummary(text: String?, maxChars: Int = 240): String? {
     val clean = text?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() } ?: return null

@@ -10,11 +10,13 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.car.app.AppManager
@@ -33,6 +35,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
@@ -111,6 +114,12 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
     private var visible: Rect? = null
     private var attribution: TextView? = null
     private var root: FrameLayout? = null
+    /** «Sin conexión», sobre el mapa: en la tarjeta gastaría los cambios que el coche permite. */
+    private var offlineChip: TextView? = null
+    private var online = true
+    private var chipJob: Job? = null
+    /** Algún tramo salió en línea recta porque no hubo red para calcularlo. */
+    private var straight = false
 
     private var scene: Scene? = null
     private var path: List<Coordinates> = emptyList()
@@ -158,6 +167,24 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
     /** El coche pasó a modo día o noche: el mapa cambia de estilo. */
     fun refresh() = draw()
 
+    /**
+     * Si hay red. El aviso espera un poco, que en un túnel no hace falta; al
+     * volver, los tramos que quedaron en línea recta se calculan por calles.
+     */
+    fun online(now: Boolean) {
+        if (now == online) return
+        online = now
+        chipJob?.cancel()
+        chipJob = scope.launch {
+            if (!now) delay(CHIP_DELAY_MS)
+            offlineChip?.visibility = if (now) View.GONE else View.VISIBLE
+        }
+        if (now && straight) {
+            routedFor = null
+            scene?.let(::show)
+        }
+    }
+
     /** Volver a encuadrarlo todo tras mover el mapa. */
     fun recenter() {
         moved = false
@@ -201,11 +228,24 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
             setPadding(px(6f).toInt(), px(2f).toInt(), px(6f).toInt(), px(2f).toInt())
         }
         attribution = credit
+        val chip = TextView(context).apply {
+            text = context.getString(R.string.car_offline)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, px(16f))
+            setTextColor(Color.WHITE)
+            setPadding(px(14f).toInt(), px(6f).toInt(), px(14f).toInt(), px(6f).toInt())
+            background = GradientDrawable().apply {
+                setColor(CHIP_GROUND)
+                cornerRadius = px(20f)
+            }
+            visibility = if (online) View.GONE else View.VISIBLE
+        }
+        offlineChip = chip
         val frame = FrameLayout(context).apply {
             setBackgroundColor(ground)
             addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             addView(credit, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END))
         }
+        frame.addView(chip, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
         root = frame
         placeCredit()
         shown.setContentView(frame)
@@ -298,6 +338,7 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         presentation = null
         display = null
         attribution = null
+        offlineChip = null
         root = null
         framedFor = null
     }
@@ -373,11 +414,12 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
             rest = stops.map { it.position }
             path = listOfNotNull(lead) + rest
             routing?.cancel()
+            straight = false
             routing = scope.launch {
                 coroutineScope {
                     val toFirst = lead?.let { async { leg(it, stops.first()) } }
-                    val between = stops.zipWithNext { from, to -> async { leg(from.position, to) } }.awaitAll()
-                    leadLeg = toFirst?.await().orEmpty()
+                    val between = stops.zipWithNext { from, to -> async { leg(from.position, to) ?: listOf(from.position, to.position).also { straight = true } } }.awaitAll()
+                    leadLeg = if (lead == null) emptyList() else toFirst?.await() ?: listOf(lead, stops.first().position).also { straight = true }
                     rest = if (between.isEmpty()) rest else between.flatten()
                 }
                 path = leadLeg + rest
@@ -395,20 +437,21 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         if (routing?.isActive == true || (routedFrom?.distanceTo(lead) ?: Double.MAX_VALUE) < REROUTE_M) return
         routedFrom = lead
         routing = scope.launch {
-            leadLeg = leg(lead, stops.first())
+            // Sin red no hay otra: se queda la que había, que es mejor que una línea recta.
+            leadLeg = leg(lead, stops.first()) ?: return@launch
             path = leadLeg + rest
             draw()
         }
     }
 
-    private suspend fun leg(from: Coordinates, to: Place): List<Coordinates> = try {
+    private suspend fun leg(from: Coordinates, to: Place): List<Coordinates>? = try {
         router.route(from, to)?.points?.takeIf { it.size >= 2 }
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.w(TAG, "sin ruta a ${to.name}: $e")
         null
-    } ?: listOf(from, to.position)
+    }
 
     private fun clearRoute() {
         routing?.cancel()
@@ -586,6 +629,12 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         params.rightMargin = (size.width() - area.right).coerceAtLeast(0)
         params.bottomMargin = (size.height() - area.bottom).coerceAtLeast(0)
         credit.layoutParams = params
+        // El aviso, arriba a la derecha de lo que queda libre.
+        val chip = offlineChip ?: return
+        val place = chip.layoutParams as? FrameLayout.LayoutParams ?: return
+        place.rightMargin = (size.width() - area.right).coerceAtLeast(0) + px(12f).toInt()
+        place.topMargin = area.top.coerceAtLeast(0) + px(12f).toInt()
+        chip.layoutParams = place
     }
 
     // --- Los marcadores ---
@@ -704,6 +753,9 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         const val SPREAD_GAP_DP = 4f
         /** A esta distancia de la línea, el coche ya no va por ella. */
         const val OFF_ROUTE_M = 80.0
+        /** Lo que tarda en decirse que no hay red: un túnel corto no llega. */
+        const val CHIP_DELAY_MS = 8_000L
+        const val CHIP_GROUND = 0xE6202124.toInt()
         /** Lo que se aleja el coche de donde se pidió su tramo antes de pedirlo otra vez. */
         const val REROUTE_M = 300.0
         const val MAX_ZOOM = 16.0

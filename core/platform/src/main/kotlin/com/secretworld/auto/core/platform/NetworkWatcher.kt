@@ -23,18 +23,23 @@ class NetworkWatcher(context: Context) {
     val comebacks: StateFlow<Int> = _comebacks.asStateFlow()
 
     /** Validada: con internet de verdad, no solo una red a la que se está conectado. */
-    @Volatile var online: Boolean = connectivity?.let { cm -> cm.getNetworkCapabilities(cm.activeNetwork)?.validated() } ?: false
-        private set
+    val online: Boolean get() = _connected.value
+
+    private val _connected = MutableStateFlow(connectivity?.let { cm -> cm.getNetworkCapabilities(cm.activeNetwork)?.validated() } ?: false)
+
+    /** Lo mismo que [online], para seguirlo. */
+    val connected: StateFlow<Boolean> = _connected.asStateFlow()
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
             val now = capabilities.validated()
-            if (now && !online) _comebacks.update { it + 1 }
-            online = now
+            val before = _connected.value
+            _connected.value = now
+            if (now && !before) _comebacks.update { it + 1 }
         }
 
         override fun onLost(network: Network) {
-            online = false
+            _connected.value = false
         }
     }
 

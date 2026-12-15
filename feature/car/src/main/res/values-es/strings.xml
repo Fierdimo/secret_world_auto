@@ -75,4 +75,6 @@
     <string name="car_lunch_at">Comida a las %1$s</string>
     <string name="car_no_food">No hay dónde comer cerca</string>
     <string name="car_pick_food">Dónde comer</string>
+    <string name="car_offline">Sin conexión</string>
+    <string name="car_offline_detail">Los sitios aparecerán al volver la señal</string>
 </resources>

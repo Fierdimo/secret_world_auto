@@ -54,6 +54,9 @@ class CarItineraries internal constructor(
     private val here: () -> Coordinates,
     private val around: () -> List<Place>,
     private val voice: Voice,
+    private val online: () -> Boolean,
+    /** Empieza un recorrido por estas paradas, o se acaba (`null`). */
+    private val onTour: (List<Place>?) -> Unit,
 ) {
 
     /** Lo que hace falta del resto de la app: hablar, escuchar y el navegador. */
@@ -375,12 +378,12 @@ class CarItineraries internal constructor(
                 if (area == null) {
                     conversation.reset()
                     _question.value = null
-                    voice.ask(Phrasebook.itineraryAreaNotFound(c, name.replaceFirstChar { it.uppercase() }))
+                    if (online()) voice.ask(Phrasebook.itineraryAreaNotFound(c, name.replaceFirstChar { it.uppercase() })) else voice.say(Phrasebook.offline(c))
                     return@launch
                 }
                 area.position
             } ?: here()
-            val candidates = runCatching { catalogue.nearby(from, language = language).places }
+            val candidates = runCatching { catalogue.nearby(from, language = language).around(from) }
                 .onFailure { Log.w(TAG, "catálogo para el itinerario: $it") }
                 .getOrDefault(emptyList())
                 // Lo que se narra tiene que estar en el idioma del conductor: en el
@@ -391,7 +394,7 @@ class CarItineraries internal constructor(
             if (proposal.stops.isEmpty()) {
                 conversation.reset()
                 _question.value = null
-                voice.ask(Phrasebook.noItinerary(c))
+                if (online()) voice.ask(Phrasebook.noItinerary(c)) else voice.say(Phrasebook.offline(c))
                 return@launch
             }
             conversation.proposed(proposal)
@@ -531,6 +534,7 @@ class CarItineraries internal constructor(
         tour?.let(::show)
         seekFood(proposal)
         memory.listed(proposal.stops)
+        onTour(proposal.stops)
     }
 
     /**
@@ -649,6 +653,7 @@ class CarItineraries internal constructor(
         plan = null
         eating = null
         foodJob?.cancel()
+        onTour(null)
         editingId = null
         clearOffers()
         _view.value = null

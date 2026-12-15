@@ -50,10 +50,12 @@ class CategoryScan(
     suspend fun scan(query: String, category: String?, center: Coordinates, onRadius: (Double) -> Unit = {}): List<Place> {
         val natural = naturalOf(category)
         var radiusM = natural.startM
-        var results: List<Place>
+        var results = emptyList<Place>()
         while (true) {
             onRadius(radiusM)
-            results = scanOnce(query, category, center, radiusM, natural.max)
+            // Se suma a lo de antes: sin red, la vuelta grande puede no estar
+            // guardada y la pequeña sí, y lo ya encontrado no se pierde.
+            results = (results + scanOnce(query, category, center, radiusM, natural.max)).distinctBy { it.id }
             if (results.size >= natural.enough || radiusM >= SCAN_MAX_M) break
             radiusM = (radiusM * 2).coerceAtMost(SCAN_MAX_M)
         }

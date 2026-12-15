@@ -190,6 +190,13 @@ object Phrasebook {
     /** Cómo se dice "el centro" cuando se contesta. */
     fun cityCentre(c: Context): String = c.say(en = "the city centre", es = "el centro", it = "centro")
 
+    /** Sin red y sin nada guardado de lo que se pide. */
+    fun offline(c: Context): String = c.say(
+        en = "There's no connection right now, and I have nothing saved for that here.",
+        es = "Ahora mismo no hay conexión, y de eso no tengo nada guardado aquí.",
+        it = "Adesso non c'è connessione, e di questo non ho niente di salvato qui.",
+    )
+
     fun nothingFound(c: Context, query: String): String = c.say(
         en = "I can't find $query around here. Want me to look for something else?",
         es = "No encuentro $query por aquí cerca. ¿Busco otra cosa?",

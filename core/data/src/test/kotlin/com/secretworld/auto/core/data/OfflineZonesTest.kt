@@ -96,4 +96,23 @@ class OfflineZonesTest {
         val naples = Coordinates(40.8518, 14.2681)
         assertEquals(14, zones.along(listOf(colosseum, naples)).size)
     }
+
+    @Test
+    fun `en un viaje largo las paradas no se quedan fuera`() {
+        val naples = Coordinates(40.8518, 14.2681)
+        val points = zones.along(listOf(colosseum, naples), always = listOf(colosseum, naples))
+        assertEquals(14, points.size)
+        assertEquals(zones.zoneOf(colosseum), zones.zoneOf(points.first()))
+        assertEquals(zones.zoneOf(naples), zones.zoneOf(points.last()))
+    }
+
+    @Test
+    fun `si lo guardado ya no vale, toca aunque sea reciente`() {
+        zones.claim(colosseum, VoiceLanguage.ITALIAN)
+        zones.done(colosseum, VoiceLanguage.ITALIAN)
+        assertFalse(zones.claim(colosseum, VoiceLanguage.ITALIAN))
+        assertTrue(zones.claim(colosseum, VoiceLanguage.ITALIAN, force = true))
+        // Y mientras se baja, no dos veces.
+        assertFalse(zones.claim(colosseum, VoiceLanguage.ITALIAN, force = true))
+    }
 }

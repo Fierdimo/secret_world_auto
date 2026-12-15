@@ -126,7 +126,7 @@ class FoundScreen internal constructor(
                         .build(),
                 )
             }
-            if (found.results.isEmpty()) list.setNoItemsMessage(carContext.getString(R.string.car_found_none))
+            if (found.results.isEmpty()) list.setNoItemsMessage(carContext.getString(emptyMessage(companion, R.string.car_found_none)))
             content.setSingleList(list.build())
         }
         if (map == null) return content.build()

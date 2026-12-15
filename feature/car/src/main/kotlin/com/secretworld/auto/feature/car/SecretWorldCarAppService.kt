@@ -19,6 +19,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.secretworld.auto.domain.Place
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -87,6 +88,9 @@ class SecretWorldSession : Session() {
             }
         })
         lifecycleScope.launch { companion.offer.collect { it?.let(::offer) } }
+        // Con red o sin ella: el mapa lo dice, y al volver se pide lo que no llegó.
+        lifecycleScope.launch { companion.online.collect { map?.online(it) } }
+        lifecycleScope.launch { companion.comebacks.drop(1).collect { images.retry() } }
         // El itinerario y los guardados aparecen y se van con la conversación.
         lifecycleScope.launch {
             // Por el valor entero, no solo si lo hay: si se cerró con «atrás» en

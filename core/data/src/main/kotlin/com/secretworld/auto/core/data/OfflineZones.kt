@@ -33,14 +33,15 @@ class OfflineZones(root: File, private val now: () -> Long = System::currentTime
 
     /**
      * Si hay que descargar la zona de [position]: no se ha hecho nunca, o hace más
-     * de una semana. Si toca, queda reservada hasta [done] o [failed].
+     * de una semana. Si toca, queda reservada hasta [done] o [failed]. Con [force],
+     * toca aunque sea reciente: lo guardado dejó de valer.
      */
     @Synchronized
-    fun claim(position: Coordinates, language: VoiceLanguage): Boolean {
+    fun claim(position: Coordinates, language: VoiceLanguage, force: Boolean = false): Boolean {
         val key = key(position, language)
         if (key in running) return false
         val saved = read()[key]
-        if (saved != null && now() - saved < FRESH_MS) return false
+        if (!force && saved != null && now() - saved < FRESH_MS) return false
         running += key
         return true
     }
@@ -68,8 +69,17 @@ class OfflineZones(root: File, private val now: () -> Long = System::currentTime
      * [stepMeters] en línea recta, uno por zona y como mucho [max], en el orden
      * del viaje. La línea recta no es la carretera, pero entre dos paradas de un
      * itinerario se separa poco de ella, y lo guardado se sirve hasta a unos 6 km.
+     * Si se conoce la carretera, [path] puede ser su trazado entero.
+     *
+     * Si no caben todos, los de [always] —las paradas— no se quedan fuera: es
+     * donde más falta hará lo guardado. El camino, hasta donde llegue.
      */
-    fun along(path: List<Coordinates>, stepMeters: Double = STEP_M, max: Int = MAX_ALONG): List<Coordinates> {
+    fun along(
+        path: List<Coordinates>,
+        stepMeters: Double = STEP_M,
+        max: Int = MAX_ALONG,
+        always: List<Coordinates> = emptyList(),
+    ): List<Coordinates> {
         if (path.size < 2) return path.take(max)
         val points = buildList {
             path.zipWithNext { a, b ->
@@ -81,7 +91,11 @@ class OfflineZones(root: File, private val now: () -> Long = System::currentTime
             }
             add(path.last())
         }
-        return points.distinctBy(::zoneOf).take(max)
+        val each = points.distinctBy(::zoneOf)
+        if (each.size <= max) return each
+        val must = always.map(::zoneOf).distinct().take(max).toSet()
+        var room = max - must.size
+        return each.filter { zoneOf(it) in must || room-- > 0 }
     }
 
     /** Cuántas zonas guardadas se conservan. El mapa guarda las mismas. */

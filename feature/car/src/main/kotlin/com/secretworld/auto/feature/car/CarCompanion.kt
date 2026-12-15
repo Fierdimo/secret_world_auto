@@ -13,6 +13,7 @@ import com.secretworld.auto.core.data.PlaceCache
 import com.secretworld.auto.core.data.SecretWorldApi
 import com.secretworld.auto.core.data.WikipediaPlaces
 import com.secretworld.auto.core.platform.DeviceVehicleSource
+import com.secretworld.auto.core.platform.NetworkWatcher
 import com.secretworld.auto.domain.Ambiguity
 import com.secretworld.auto.domain.ConversationMemory
 import com.secretworld.auto.domain.GrammarIntentResolver
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -134,6 +136,18 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     )
     private var findJob: Job? = null
 
+    private val network = NetworkWatcher(context)
+
+    /** Si hay internet ahora mismo. */
+    val online: StateFlow<Boolean> get() = network.connected
+
+    /** Sube cada vez que vuelve la red: lo que no llegó se puede volver a pedir. */
+    val comebacks: StateFlow<Int> get() = network.comebacks
+
+    /** Lo que se guarda por adelantado para cuando no haya red. */
+    private val offline = CarOffline(context, scope, catalogue, scanner, network, language)
+    private var zoneJob: Job? = null
+
     /** Todo lo de la zona; [nearby] es lo más cercano de esto. */
     private var around: List<Place> = emptyList()
     private var anchor: Coordinates? = null
@@ -169,6 +183,8 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
             override fun narrate(place: Place) = listen(place)
         },
+        online = { network.online },
+        onTour = { stops -> if (stops != null) offline.tour(state.value.position, stops) else offline.tourEnded() },
     )
 
     /** El itinerario en pantalla: la propuesta o el recorrido en marcha. */
@@ -200,8 +216,11 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     fun start() {
         if (started) return
         started = true
+        network.start()
         vehicle.start()
         scope.launch { vehicle.state.collect(::onMove) }
+        // Volvió la red: lo de esta zona, que sin ella pudo quedarse a medias.
+        scope.launch { network.comebacks.drop(1).collect { loadZone(state.value.position) } }
         // El modelo, cuando esté en el teléfono —ya instalado, o al acabar de
         // bajarse— y el conductor quiera usarlo. Si lo apaga, se suelta.
         scope.launch {
@@ -215,6 +234,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         findJob?.cancel()
         itineraries.release()
         vehicle.stop()
+        network.stop()
         narration.release()
         model?.release()
         model = null
@@ -281,7 +301,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             memory.listed(results)
             if (!speak) return@launch
             val c = Phrasebook.Context(here, _nearby.value, memory, language)
-            if (results.isEmpty()) say(Phrasebook.nothingFound(c, words)) else ask(Phrasebook.found(c, words, results.take(SEARCH_SPOKEN)))
+            if (results.isEmpty()) say(if (network.online) Phrasebook.nothingFound(c, words) else Phrasebook.offline(c)) else ask(Phrasebook.found(c, words, results.take(SEARCH_SPOKEN)))
         }
     }
 
@@ -512,24 +532,45 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         val key = "%.2f,%.2f".format(Locale.ROOT, state.position.latitude, state.position.longitude)
         if (key != zoneKey) {
             zoneKey = key
-            scope.launch {
-                val found = runCatching { catalogue.nearby(state.position, language = language).places }
-                    .onFailure { Log.w(TAG, "catálogo: $it") }
-                    .getOrNull() ?: return@launch
-                // Solo lo que tiene texto en el idioma del conductor: en Android
-                // Auto no hay modelo que traduzca, y oír una historia en otro
-                // idioma con la voz del teléfono no sirve.
-                around = found
-                    .filterNot(PlaceKinds::isCityGuide)
-                    .filter { it.contentLanguage == null || it.contentLanguage == language }
-                _loading.value = false
-                reorder(vehicle.state.value)
-            }
+            loadZone(state.position)
         }
         val last = anchor
         if (last == null || state.position.distanceTo(last) > NEAR_REFRESH_METERS) reorder(state)
         itineraries.onMove(state.position)
         checkPassingBy(state)
+    }
+
+    /**
+     * Pide lo de la zona de [position]: de la red o, sin ella, lo guardado. Si no
+     * hay ni una cosa ni la otra, se queda lo que hubiera y se insiste un rato;
+     * al volver la red se vuelve a pedir.
+     */
+    private fun loadZone(position: Coordinates) {
+        zoneJob?.cancel()
+        zoneJob = scope.launch {
+            for (wait in RETRY_MS) {
+                val result = catalogue.nearby(position, language = language)
+                // Solo lo que tiene texto en el idioma del conductor: en Android
+                // Auto no hay modelo que traduzca, y oír una historia en otro
+                // idioma con la voz del teléfono no sirve.
+                val found = result.around(position)
+                    .filterNot(PlaceKinds::isCityGuide)
+                    .filter { it.contentLanguage == null || it.contentLanguage == language }
+                val fallback = result.source == CatalogueRepository.Source.FALLBACK
+                if (found.isNotEmpty() || !fallback) around = found
+                _loading.value = false
+                reorder(state.value)
+                if (!fallback) {
+                    // Hasta la primera posición de verdad se está en Roma: eso no se guarda.
+                    if (vehicle.located) offline.passing(position, result.places)
+                    return@launch
+                }
+                Log.w(TAG, "catálogo: ${result.failure} (${if (network.online) "con" else "sin"} red)")
+                // Sin red no se insiste: ya avisará al volver.
+                if (!network.online) return@launch
+                delay(wait)
+            }
+        }
     }
 
     private fun reorder(state: VehicleState) {
@@ -576,6 +617,9 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
     companion object {
         private const val TAG = "SWCar"
+
+        /** Con red pero sin respuesta, cuánto se espera antes de volver a pedir la zona. */
+        private val RETRY_MS = longArrayOf(10_000, 30_000, 60_000)
         val ROME = Coordinates(41.8859, 12.4850)
 
         /** Cada cuánto se reordena lo de alrededor mientras el coche avanza. */
@@ -600,3 +644,13 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         const val OFFER_MS = 30_000L
     }
 }
+
+/**
+ * Lo que de verdad está alrededor de [position]. Si no hay ni red ni nada
+ * guardado, el catálogo contesta con su respaldo, que es Roma: en Cartagena no
+ * son sitios cercanos.
+ */
+internal fun CatalogueRepository.Result.around(position: Coordinates): List<Place> =
+    places.filter { position.distanceTo(it.position) <= AROUND_M }
+
+private const val AROUND_M = 50_000.0

@@ -1,6 +1,6 @@
 # La app sin conexión: zonas guardadas
 
-Versión 0.2, 2026‑12‑03. Cubre RF‑1.3 y RNF‑4 de [SPEC.md](../SPEC.md).
+Versión 0.3, 2026‑12‑15. Cubre RF‑1.3 y RNF‑4 de [SPEC.md](../SPEC.md).
 
 Un coche pierde la cobertura en túneles, montaña y garajes, y en carreteras
 enteras de Colombia o del sur de Italia. La regla es que **una zona por la que ya
@@ -38,6 +38,28 @@ aunque sea vieja, y si la celda de 2 km no tiene nada, a la guardada más cercan
   no se sabe de antemano qué se va a pedir.
 - **Ampliar una búsqueda** más allá de su primer radio.
 - **Dónde estoy** (el nombre del barrio en la cabecera).
+
+## En Android Auto
+
+Lo mismo, desde el 15 de diciembre
+([CarOffline](../feature/car/src/main/kotlin/com/secretworld/auto/feature/car/CarOffline.kt),
+[CarOfflineMap](../feature/car/src/main/kotlin/com/secretworld/auto/feature/car/CarOfflineMap.kt)),
+con estas diferencias:
+
+- **El camino es la carretera**, no la línea recta: el trazado de OSRM entre
+  paradas. Si no caben las 14 zonas, las de las paradas van siempre.
+- **El mapa, de día y de noche**: el coche cambia solo. Comparten teselas.
+- **Con la versión del mapa**: OpenFreeMap lo publica de nuevo cada poco con otra
+  dirección, y lo guardado con la anterior deja de pintarse. Si cambió, la zona se
+  baja otra vez aunque sea reciente. Pleos no lo comprueba.
+- **La gasolina, hasta donde haga falta** (32 km), no solo a 2 km.
+- **Una zona sin resultados de búsqueda cuenta como guardada**: en carretera es
+  lo normal.
+- Si la red se va a medio guardar un itinerario, sigue al volver. Con el ahorro
+  de datos del teléfono puesto no se descarga nada por adelantado.
+
+Sin red ni nada guardado se dice «Sin conexión», en vez de enseñar el respaldo
+del catálogo (Roma), y al volver la red se pide solo.
 
 ## Lo que falta
 
