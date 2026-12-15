@@ -8,7 +8,9 @@ import androidx.car.app.model.ItemList
 import androidx.car.app.model.ListTemplate
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.MapWithContentTemplate
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.conflate
@@ -26,10 +28,17 @@ internal class CarListScreen(
     updates: Flow<Any?>,
     /** Con el mapa propio, la lista va en la tarjeta de un lado, como las demás. */
     private val map: CarMap? = null,
+    /** Lo que enseña el mapa mientras se ve la lista; sin ello, se queda como estaba. */
+    scene: Flow<CarMap.Scene>? = null,
     private val items: (CarListScreen) -> ItemList,
 ) : Screen(carContext) {
 
     init {
+        if (map != null && scene != null) {
+            lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) { scene.collect(map::show) }
+            }
+        }
         lifecycleScope.launch {
             updates.conflate().collect {
                 invalidate()

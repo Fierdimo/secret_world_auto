@@ -59,6 +59,17 @@ class ItineraryConversation {
         return Step.Ask(request, missing)
     }
 
+    /**
+     * Lo que se preguntaba, contestado tocando: con eso basta para proponer. Lo
+     * demás que falte no se pregunta, que conduciendo cada pregunta cuesta; sin
+     * intereses, vale todo. `null` si no se estaba preguntando nada.
+     */
+    fun filled(answer: ItineraryRequest): Step? {
+        val asking = state as? State.Asking ?: return null
+        state = State.Idle
+        return Step.Plan(asking.request.plus(answer))
+    }
+
     /** El planificador terminó y se va a proponer esto. */
     fun proposed(proposal: ItineraryProposal) {
         state = State.Proposed(proposal)
@@ -67,6 +78,15 @@ class ItineraryConversation {
     /** Se retoma un itinerario guardado: se pregunta si empezar. */
     fun resumed(proposal: ItineraryProposal) {
         state = State.Saved(proposal)
+    }
+
+    /** La misma propuesta con algo completado aparte —dónde comer—, sin cambiar lo que se espera. */
+    fun completed(before: ItineraryProposal, after: ItineraryProposal) {
+        when (val current = state) {
+            is State.Proposed -> if (current.proposal == before) state = State.Proposed(after)
+            is State.Saved -> if (current.proposal == before) state = State.Saved(after)
+            else -> Unit
+        }
     }
 
     fun reset() {

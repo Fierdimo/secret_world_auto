@@ -21,6 +21,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.cos
 
 /*
  * Rutas y búsqueda con OpenStreetMap, sin Mapbox: no lo tenemos licenciado
@@ -99,6 +100,21 @@ class OsmPlaceSearch(
     private val endpoints: OsmEndpoints = OsmEndpoints(),
 ) : PlaceSearch {
 
+    /**
+     * Dónde comer a menos de [radiusM] de [center], del más cercano al más lejano.
+     * `null` si no se pudo preguntar: sin red no es lo mismo que sin restaurantes.
+     */
+    suspend fun food(center: Coordinates, radiusM: Double): List<Place>? {
+        val lat = radiusM / 111_320.0
+        val lon = lat / cos(Math.toRadians(center.latitude))
+        val box = Bounds(south = center.latitude - lat, west = center.longitude - lon, north = center.latitude + lat, east = center.longitude + lon)
+        return ask(box, NOMINATIM_MAX, what = "comer") { addQueryParameter("amenity", "restaurant") }
+            // Sin nombre, se llama como su calle: no sirve para proponerlo.
+            ?.filter { it.name != it.address && center.distanceTo(it.position) <= radiusM }
+            ?.distinctBy { it.name.lowercase().trim() }
+            ?.sortedBy { center.distanceTo(it.position) }
+    }
+
     override suspend fun search(query: String, near: Coordinates, limit: Int, category: String?, within: Bounds?): List<Place> {
         val box = within ?: around(near, CATEGORY_BOX_DEGREES)
         val type = category?.let { OSM_TYPES[it] }
@@ -122,7 +138,11 @@ class OsmPlaceSearch(
     private suspend fun nominatim(type: String, box: Bounds, limit: Int): List<Place> =
         nominatim(box, limit, what = type) { addQueryParameter("amenity", type) }
 
-    private suspend fun nominatim(box: Bounds, limit: Int, what: String, query: okhttp3.HttpUrl.Builder.() -> Unit): List<Place> = withContext(Dispatchers.IO) {
+    private suspend fun nominatim(box: Bounds, limit: Int, what: String, query: okhttp3.HttpUrl.Builder.() -> Unit): List<Place> =
+        ask(box, limit, what, query).orEmpty()
+
+    /** `null` si falló la red o el servidor. */
+    private suspend fun ask(box: Bounds, limit: Int, what: String, query: okhttp3.HttpUrl.Builder.() -> Unit): List<Place>? = withContext(Dispatchers.IO) {
         runCatching {
             val url = endpoints.nominatim("search")
                 .apply(query)
@@ -133,7 +153,7 @@ class OsmPlaceSearch(
                 .addQueryParameter("limit", limit.coerceIn(1, NOMINATIM_MAX).toString())
                 .addQueryParameter("accept-language", language.code)
                 .build()
-            val body = osmGet(url.toString()) ?: return@runCatching emptyList()
+            val body = osmGet(url.toString()) ?: return@runCatching null
             (osmJson.parseToJsonElement(body) as? JsonArray).orEmpty().mapNotNull { element ->
                 val hit = element.jsonObject
                 val lat = hit.text("lat")?.toDoubleOrNull() ?: return@mapNotNull null
@@ -157,7 +177,7 @@ class OsmPlaceSearch(
                     address = street,
                 )
             }
-        }.onFailure { Log.w(OSM_TAG, "búsqueda «$what»: ${it.message}") }.getOrDefault(emptyList())
+        }.onFailure { Log.w(OSM_TAG, "búsqueda «$what»: ${it.message}") }.getOrNull()
     }
 
     private fun around(near: Coordinates, degrees: Double) = Bounds(

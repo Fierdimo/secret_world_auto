@@ -25,10 +25,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import com.secretworld.auto.domain.ItineraryProposal
+import com.secretworld.auto.domain.MealPlan
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
@@ -59,15 +62,13 @@ class ItineraryScreen internal constructor(
             // Mientras se ve: el mapa sigue al coche y a las fotos sin rehacer la plantilla.
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    combine(companion.itinerary.filterNotNull(), companion.state, images.loaded) { view, state, _ ->
-                        scene(view, state.position)
-                    }.collect(own::show)
+                    scenes().collect(own::show)
                 }
             }
             // Tocar una parada en el mapa abre su ficha.
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    own.onPinClick = { place -> screenManager.push(PlaceScreen(carContext, companion, images, place, talk, map)) }
+                    own.onPinClick = { place -> screenManager.push(PlaceScreen(carContext, companion, images, place, talk, map, story = place.kind == null)) }
                     try { kotlinx.coroutines.awaitCancellation() } finally { own.onPinClick = null }
                 }
             }
@@ -83,6 +84,12 @@ class ItineraryScreen internal constructor(
                 delay(MIN_REFRESH_MS)
             }
         }
+        // «Escuchar», «Preparando…» o «Detener», en la parada.
+        lifecycleScope.launch {
+            companion.narration.state.map { state ->
+                companion.itinerary.value?.tour?.let { soundOf(state, it.current) }
+            }.distinctUntilChanged().drop(1).collect { invalidate() }
+        }
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             // «Atrás» con la propuesta delante es dejarla.
             override fun onDestroy(owner: LifecycleOwner) {
@@ -91,11 +98,20 @@ class ItineraryScreen internal constructor(
         })
     }
 
+    private fun scenes() = combine(companion.itinerary.filterNotNull(), companion.state, images.loaded) { view, state, _ ->
+        scene(view, state.position)
+    }
+
     /** Las paradas en el mapa, con su número. */
     private fun scene(view: CarItineraries.View, me: com.secretworld.auto.domain.Coordinates): CarMap.Scene {
         val current = view.tour?.index
-        val pins = view.proposal.stops.mapIndexed { index, stop ->
-            CarMap.Pin(
+        val plan = view.proposal
+        // Dónde se come, en su sitio de la ruta, mientras no haya quedado atrás.
+        val food = plan.meal?.place?.takeIf {
+            current == null || view.mealNext || view.moment == CarItineraries.Moment.LUNCH || view.moment == CarItineraries.Moment.EATING
+        }
+        val pins = plan.stops.flatMapIndexed { index, stop ->
+            val pin = CarMap.Pin(
                 place = stop,
                 number = index + 1,
                 state = when {
@@ -104,8 +120,17 @@ class ItineraryScreen internal constructor(
                     else -> CarMap.PinState.DONE
                 },
             )
+            if (food == null || index != plan.mealAfter) listOf(pin)
+            else listOf(pin, CarMap.Pin(food, number = null, icon = R.drawable.ic_car_cat_restaurant))
         }
-        return CarMap.Scene(pins, me, route = true, focus = current, cardDp = CARD_DP)
+        // A comer se va con la comida en el punto de mira; si no, con la parada de ahora.
+        val focus = when {
+            current == null -> null
+            food != null && view.moment in EATING -> pins.indexOfFirst { it.place.id == food.id }
+            else -> pins.indexOfFirst { it.state == CarMap.PinState.CURRENT }
+        }
+        val cardDp = if (current == null && plan.meal != null) CARD_DP + MEAL_ROW_DP else CARD_DP
+        return CarMap.Scene(pins, me, route = true, focus = focus, cardDp = cardDp)
     }
 
     override fun onGetTemplate(): Template = if (map != null) ownMap(map) else carMap()
@@ -145,6 +170,7 @@ class ItineraryScreen internal constructor(
         val firstRow = Row.Builder().setTitle(first.name)
         start?.let { firstRow.addText(timeColored(carContext.getString(R.string.car_starts_at, it))) }
         pane.addRow(firstRow.build())
+        plan.meal?.let { pane.addRow(mealRow(plan, it)) }
         if (plan.stops.size > 1) {
             val end = plan.arrivals.lastOrNull()?.let { a -> clock(a + (plan.stays.lastOrNull() ?: 0)) }
             val lastRow = Row.Builder().setTitle(last.name)
@@ -178,6 +204,7 @@ class ItineraryScreen internal constructor(
                 title = ::summary,
                 talk = talk,
                 updates = combine(companion.itinerary, images.loaded) { view, _ -> view },
+                scene = scenes(),
             ) { screen ->
                 val list = ItemList.Builder()
                 val view = companion.itinerary.value
@@ -199,7 +226,7 @@ class ItineraryScreen internal constructor(
                         index == at -> text.append(carContext.getString(R.string.car_now)).append(" · ").append(times(index))
                         else -> text.append(carContext.getString(R.string.car_visited))
                     }
-                    if (plan.mealAfter == index && index < plan.stops.lastIndex) {
+                    if (plan.mealAfter == index && plan.meal?.place == null && index < plan.stops.lastIndex) {
                         if (text.isNotEmpty()) text.append(" · ")
                         text.append(carContext.getString(R.string.car_lunch))
                     }
@@ -208,6 +235,19 @@ class ItineraryScreen internal constructor(
                         .setOnClickListener { screen.screenManager.push(PlaceScreen(carContext, companion, images, stop, talk, map)) }
                     if (text.isNotEmpty()) row.addText(text)
                     list.addItem(row.build())
+                    // Dónde se come, en su sitio; tocarlo enseña las otras opciones.
+                    val food = plan.meal?.place
+                    if (plan.mealAfter == index && food != null) {
+                        val away = android.text.SpannableStringBuilder(timeColored(mealClock(plan)))
+                            .append(" · ").append(distance(stop.position.distanceTo(food.position)))
+                        list.addItem(
+                            Row.Builder()
+                                .setTitle(carContext.getString(R.string.car_eat_at, food.name))
+                                .addText(away)
+                                .setOnClickListener { screen.screenManager.push(mealPicker(carContext, companion, talk, map)) }
+                                .build(),
+                        )
+                    }
                 }
                 list.build()
             },
@@ -216,7 +256,8 @@ class ItineraryScreen internal constructor(
 
     /**
      * En marcha: la parada de ahora, lo lejos que está y su hora, y qué viene
-     * después; el botón para seguir y el de volver a llevar. Arriba, la lista de
+     * después. Los botones, según el momento: de camino, escucharla; en la parada,
+     * seguir o escucharla; a la hora de comer, buscar dónde. Arriba, la lista de
      * paradas y terminar.
      */
     private fun currentStop(view: CarItineraries.View, index: Int, header: Header.Builder): Template {
@@ -224,48 +265,105 @@ class ItineraryScreen internal constructor(
         val stop = plan.stops[index]
         val line = android.text.SpannableStringBuilder(distance(companion.state.value.position.distanceTo(stop.position)))
         times(index).takeIf { it.isNotEmpty() }?.let { line.append(" · ").append(it) }
-        val row = Row.Builder().setTitle(stop.name).addText(line)
         val next = plan.stops.getOrNull(index + 1)
-        row.addText(
-            when {
-                plan.mealAfter == index && next != null -> carContext.getString(R.string.car_lunch)
-                next != null -> carContext.getString(R.string.car_then, next.name)
-                else -> carContext.getString(R.string.car_last_stop)
-            },
-        )
-        val pane = Pane.Builder().addRow(row.build())
-        if (next != null) {
-            pane.addAction(
-                Action.Builder()
-                    .setTitle(carContext.getString(R.string.car_next))
-                    .setFlags(Action.FLAG_PRIMARY)
-                    .setOnClickListener { companion.nextStop() }
-                    .build(),
-            )
+        val after = when {
+            view.mealNext && plan.meal?.place != null -> carContext.getString(R.string.car_then, plan.meal?.place?.name)
+            view.mealNext && next != null -> carContext.getString(R.string.car_lunch)
+            next != null -> carContext.getString(R.string.car_then, next.name)
+            else -> carContext.getString(R.string.car_last_stop)
         }
-        pane.addAction(
-            Action.Builder()
-                .setTitle(carContext.getString(R.string.car_take_me_there))
-                .setOnClickListener { CarNavigation.to(carContext, stop) }
-                .build(),
-        )
+        val pane = Pane.Builder()
+        val story = !companion.textFor(stop).isNullOrBlank()
+        // Lo que toca en cada momento, resaltado: escuchar, seguir o comer.
+        when (view.moment) {
+            CarItineraries.Moment.DRIVING -> {
+                pane.addRow(Row.Builder().setTitle(stop.name).addText(line).addText(after).build())
+                // El navegador ya va guiando desde que empezó: pedírselo otra vez añade la parada
+                // repetida. Para volver a lanzarlo está la ficha de la parada.
+                pane.addAction(
+                    if (story) listenAction(carContext, companion, stop, primary = true)
+                    else button(R.string.car_take_me_there, primary = true) { CarNavigation.to(carContext, stop) },
+                )
+                if (next != null) pane.addAction(button(R.string.car_next) { companion.nextStop() })
+            }
+            CarItineraries.Moment.ARRIVED -> {
+                val times = times(index)
+                val here = android.text.SpannableStringBuilder(carContext.getString(R.string.car_arrived))
+                if (times.isNotEmpty()) here.append(" · ").append(times)
+                pane.addRow(Row.Builder().setTitle(stop.name).addText(here).addText(after).build())
+                pane.addAction(
+                    if (next != null) button(R.string.car_next, primary = true) { companion.nextStop() }
+                    else button(R.string.car_finish, primary = true) { companion.endItinerary() },
+                )
+                if (story) pane.addAction(listenAction(carContext, companion, stop))
+            }
+            CarItineraries.Moment.LUNCH -> {
+                val food = plan.meal?.place
+                val row = Row.Builder().setTitle(food?.name ?: carContext.getString(R.string.car_lunch_time))
+                food?.let {
+                    row.addText(
+                        android.text.SpannableStringBuilder(carContext.getString(R.string.car_lunch_time))
+                            .append(" · ").append(distance(companion.state.value.position.distanceTo(it.position))),
+                    )
+                }
+                next?.let { row.addText(carContext.getString(R.string.car_then, it.name)) }
+                pane.addRow(row.build())
+                // Con el sitio pensado, se va; sin él, se busca.
+                pane.addAction(button(if (food != null) R.string.car_take_me_there else R.string.car_find_food, primary = true) { companion.answerLunch(true) })
+                pane.addAction(button(if (next != null) R.string.car_next else R.string.car_finish) { companion.answerLunch(false) })
+            }
+            CarItineraries.Moment.EATING -> {
+                val row = Row.Builder().setTitle(plan.meal?.place?.name ?: carContext.getString(R.string.car_lunch_time))
+                    .addText(carContext.getString(R.string.car_lunch_time))
+                next?.let { row.addText(carContext.getString(R.string.car_then, it.name)) }
+                pane.addRow(row.build())
+                pane.addAction(button(if (next != null) R.string.car_next else R.string.car_finish, primary = true) { companion.nextStop() })
+            }
+        }
         header
             .setTitle(carContext.getString(R.string.car_stop_of, index + 1, plan.stops.size))
             .addEndHeaderAction(
                 Action.Builder()
                     .setIcon(icon(carContext, R.drawable.ic_car_stops))
-                    .setOnClickListener(::showStops)
+                    .setOnClickListener {
+                        android.util.Log.i(TAG, "paradas, tocado")
+                        showStops()
+                    }
                     .build(),
             )
             .addEndHeaderAction(
                 Action.Builder()
                     .setIcon(icon(carContext, R.drawable.ic_car_finish))
-                    .setOnClickListener { companion.endItinerary() }
+                    .setOnClickListener {
+                        android.util.Log.i(TAG, "terminar, tocado")
+                        screenManager.push(EndItineraryScreen(carContext, companion))
+                    }
                     .build(),
             )
         return PaneTemplate.Builder(pane.build())
             .setHeader(header.build())
             .build()
+    }
+
+    /** Dónde se come y a qué hora, o que no hay dónde: se sabe antes de salir. */
+    private fun mealRow(plan: ItineraryProposal, meal: MealPlan): Row {
+        val food = meal.place
+        return Row.Builder()
+            .setTitle(food?.name ?: carContext.getString(R.string.car_no_food))
+            .addText(timeColored(carContext.getString(R.string.car_lunch_at, mealClock(plan))))
+            .build()
+    }
+
+    /** A qué hora se sale a comer. */
+    private fun mealClock(plan: ItineraryProposal): String {
+        val index = plan.mealAfter ?: return ""
+        return clock((plan.arrivals.getOrNull(index) ?: 0) + (plan.stays.getOrNull(index) ?: 0))
+    }
+
+    private fun button(title: Int, primary: Boolean = false, onClick: () -> Unit): Action {
+        val action = Action.Builder().setTitle(carContext.getString(title)).setOnClickListener(onClick)
+        if (primary) action.setFlags(Action.FLAG_PRIMARY)
+        return action.build()
     }
 
     /** «10:00 – 11:00 · 1 h», en color: cuándo se llega, cuándo se va y lo que se queda uno. */
@@ -364,12 +462,16 @@ class ItineraryScreen internal constructor(
     private fun clock(minute: Int) = "%d:%02d".format((minute / 60) % 24, minute % 60)
 
     private companion object {
+        const val TAG = "SWCar"
         const val MIN_REFRESH_MS = 3_000L
         /** Cada cuánto cambia la distancia que se enseña. */
         const val STEP_M = 100.0
 
         /** Alto de la tarjeta del itinerario: título, dos filas y dos botones. */
         const val CARD_DP = 470f
+        /** Lo que añade la fila de dónde comer. */
+        const val MEAL_ROW_DP = 100f
+        val EATING = setOf(CarItineraries.Moment.LUNCH, CarItineraries.Moment.EATING)
 
     }
 }

@@ -26,6 +26,7 @@ import com.secretworld.auto.core.data.OsmEndpoints
 import com.secretworld.auto.core.data.OsmRouter
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.Place
+import com.secretworld.auto.domain.RouteProgress
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.async
@@ -76,7 +77,7 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
     enum class PinState { PLANNED, CURRENT, DONE }
 
     /** Un sitio en el mapa: con número si es una parada, y el dato que va debajo del nombre. */
-    data class Pin(val place: Place, val number: Int?, val state: PinState = PinState.PLANNED)
+    data class Pin(val place: Place, val number: Int?, val state: PinState = PinState.PLANNED, val icon: Int? = null)
 
     /**
      * Lo que se dibuja. [route]: unir los sitios por calles, en orden.
@@ -116,6 +117,9 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
     private var routedFor: List<Any>? = null
     /** Desde dónde se calculó el tramo del coche a la parada de ahora. */
     private var routedFrom: Coordinates? = null
+    /** El tramo del coche a la parada de ahora, entero, y lo que sigue después de ella. */
+    private var leadLeg: List<Coordinates> = emptyList()
+    private var rest: List<Coordinates> = emptyList()
     private var routing: Job? = null
     /** Para qué se encuadró la cámara la última vez: si no cambia, no se vuelve a encuadrar. */
     private var framedFor: Any? = null
@@ -357,42 +361,61 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
 
     /**
      * La ruta por calles entre paradas; sin red, ese tramo en línea recta. Con
-     * [lead], primero desde ahí (el coche) hasta la primera: se rehace solo si el
-     * coche se aleja bastante de donde se calculó.
+     * [lead], primero desde ahí (el coche) hasta la primera: lo recorrido se va
+     * borrando, y ese tramo solo se vuelve a pedir si el coche se sale de él.
      */
     private fun route(stops: List<Place>, lead: Coordinates?) {
         val key = stops.map { it.id } + listOf(lead != null)
-        val from = routedFrom
-        val drifted = lead != null && (from == null || from.distanceTo(lead) > REROUTE_M)
-        if (key == routedFor && !drifted) return
-        routedFor = key
-        routedFrom = lead
-        val points = listOfNotNull(lead) + stops.map { it.position }
-        path = points
-        routing?.cancel()
-        routing = scope.launch {
-            val legs = coroutineScope {
-                val skip = points.size - stops.size
-                (1 until points.size).map { i ->
-                    val at = points[i - 1]
-                    val to = stops[i - skip]
-                    async {
-                        runCatching { router.route(at, to)?.points }.getOrNull()?.takeIf { it.size >= 2 }
-                            ?: listOf(at, to.position)
-                    }
-                }.awaitAll()
+        if (key != routedFor) {
+            routedFor = key
+            routedFrom = lead
+            leadLeg = emptyList()
+            rest = stops.map { it.position }
+            path = listOfNotNull(lead) + rest
+            routing?.cancel()
+            routing = scope.launch {
+                coroutineScope {
+                    val toFirst = lead?.let { async { leg(it, stops.first()) } }
+                    val between = stops.zipWithNext { from, to -> async { leg(from.position, to) } }.awaitAll()
+                    leadLeg = toFirst?.await().orEmpty()
+                    rest = if (between.isEmpty()) rest else between.flatten()
+                }
+                path = leadLeg + rest
+                draw()
             }
-            val joined = ArrayList<Coordinates>()
-            legs.forEach { leg -> joined += if (joined.isEmpty()) leg else leg.drop(1) }
-            if (joined.size >= 2) path = joined
+            return
+        }
+        if (lead == null || leadLeg.isEmpty()) return
+        val progress = RouteProgress.along(leadLeg, lead)
+        if (progress.offMeters <= OFF_ROUTE_M) {
+            path = progress.ahead + rest
+            return
+        }
+        // Se salió: otra desde aquí. Mientras llega, se queda la que había.
+        if (routing?.isActive == true || (routedFrom?.distanceTo(lead) ?: Double.MAX_VALUE) < REROUTE_M) return
+        routedFrom = lead
+        routing = scope.launch {
+            leadLeg = leg(lead, stops.first())
+            path = leadLeg + rest
             draw()
         }
     }
+
+    private suspend fun leg(from: Coordinates, to: Place): List<Coordinates> = try {
+        router.route(from, to)?.points?.takeIf { it.size >= 2 }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w(TAG, "sin ruta a ${to.name}: $e")
+        null
+    } ?: listOf(from, to.position)
 
     private fun clearRoute() {
         routing?.cancel()
         routedFor = null
         routedFrom = null
+        leadLeg = emptyList()
+        rest = emptyList()
         path = emptyList()
     }
 
@@ -445,7 +468,7 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         shown = spread(ready, now.pins)
         val pins = shown.mapIndexed { index, (pin, at) ->
             val photo = images.bitmap(pin.place)
-            val id = "pin-${pin.place.id}-${pin.number}-${pin.state}-${photo != null}-$night-${scale()}"
+            val id = "pin-${pin.place.id}-${pin.number}-${pin.icon}-${pin.state}-${photo != null}-$night-${scale()}"
             if (loaded.getImage(id) == null) loaded.addImage(id, marker(pin, photo))
             Feature.fromGeometry(Point.fromLngLat(at.longitude, at.latitude)).apply {
                 addStringProperty(ICON, id)
@@ -499,16 +522,18 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         if (moved || size.isEmpty || now.pins.isEmpty()) return
         val focus = now.focus?.let { now.pins.getOrNull(it) }
         val points = when {
-            focus != null -> listOfNotNull(focus.place.position, now.me)
+            // Con su ruta: a veces da un rodeo que se sale de entre los dos.
+            focus != null -> listOfNotNull(focus.place.position, now.me) + (if (now.route) leadLeg else emptyList())
             now.withMe -> now.pins.map { it.place.position } + listOfNotNull(now.me)
             else -> now.pins.map { it.place.position }
         }
-        val key = listOf(focus?.place?.id ?: now.pins.map { it.place.id }, visible, size)
+        val key = listOf(focus?.place?.id ?: now.pins.map { it.place.id }, visible, size, now.route && leadLeg.isNotEmpty())
         // Con el recorrido en marcha el coche se mueve: se reencuadra solo si se sale.
         if (key == framedFor && (focus == null || !farFromFrame(ready, now.me))) return
         framedFor = key
         val area = visible ?: size
-        val side = px(MARGIN_DP)
+        // Lo que mide medio círculo, y aire hasta el borde.
+        val side = px(MARGIN_DP + CURRENT_DP / 2)
         // Alrededor, el hueco de medio círculo y algo más.
         val bottom = (size.height() - area.bottom + px(STOP_DP)).toInt()
         val beside = intArrayOf(
@@ -613,7 +638,13 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         } else {
             paint.color = if (night) Color.rgb(0x22, 0x1A, 0x08) else Color.WHITE
             canvas.drawCircle(cx, cy, inner, paint)
-            if (pin.number == null) {
+            val icon = pin.icon?.let { androidx.core.content.ContextCompat.getDrawable(carContext, it) }
+            if (icon != null) {
+                val half = (inner * 0.65f).toInt()
+                icon.mutate().setTint(gold)
+                icon.setBounds(cx.toInt() - half, cy.toInt() - half, cx.toInt() + half, cy.toInt() + half)
+                icon.draw(canvas)
+            } else if (pin.number == null) {
                 paint.color = gold
                 canvas.drawCircle(cx, cy, inner * 0.45f, paint)
             }
@@ -671,7 +702,9 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         const val TOUCH_DP = 28f
         /** Entre dos círculos puestos en fila porque se tapaban. */
         const val SPREAD_GAP_DP = 4f
-        /** Lo que se aleja el coche de donde se calculó su tramo antes de rehacerlo. */
+        /** A esta distancia de la línea, el coche ya no va por ella. */
+        const val OFF_ROUTE_M = 80.0
+        /** Lo que se aleja el coche de donde se pidió su tramo antes de pedirlo otra vez. */
         const val REROUTE_M = 300.0
         const val MAX_ZOOM = 16.0
         const val SINGLE_ZOOM = 15.0

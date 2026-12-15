@@ -490,29 +490,49 @@ object Phrasebook {
         // pasar por delante. La comida, en su sitio.
         val names = proposal.stops.mapIndexed { index, stop ->
             val stay = proposal.stays.getOrNull(index)?.let { ", " + spokenDuration(it * 60.0, c.language) }.orEmpty()
-            val lunch = if (proposal.mealAfter == index && index < proposal.stops.lastIndex) {
+            val food = proposal.meal?.place?.let(::shortName)
+            val lunch = if (proposal.mealAfter == index && food != null) {
+                c.say(en = ", then lunch at $food", es = ", luego a comer en $food", it = ", poi pranzo da $food")
+            } else if (proposal.mealAfter == index && index < proposal.stops.lastIndex) {
                 c.say(en = ", then lunch", es = ", luego a comer", it = ", poi pranzo")
             } else {
                 ""
             }
             shortName(stop) + stay + lunch
         }
-        val list = joined(c, names)
+        // Sin dónde comer cerca, se dice ahora, que aún se puede comer antes o llevar algo.
+        val list = joined(c, names) + if (proposal.meal?.options?.isEmpty() == true) ". " + nowhereToEat(c) else "."
         val duration = spokenDuration(proposal.minutes * 60.0, c.language)
         val count = proposal.stops.size
         return if (count == 1) {
             c.say(
-                en = "I'd suggest one stop, about $duration in all: $list. Shall I save it, or start now?",
-                es = "Te propongo una parada, unas $duration en total: $list. ¿Lo guardo o empezamos ya?",
-                it = "Ti propongo una tappa, circa $duration in tutto: $list. Lo salvo o partiamo subito?",
+                en = "I'd suggest one stop, about $duration in all: $list Shall I save it, or start now?",
+                es = "Te propongo una parada, unas $duration en total: $list ¿Lo guardo o empezamos ya?",
+                it = "Ti propongo una tappa, circa $duration in tutto: $list Lo salvo o partiamo subito?",
             )
         } else {
             c.say(
-                en = "I'd suggest $count stops in about $duration: $list. Shall I save it, or start now?",
-                es = "Te propongo $count paradas en unas $duration: $list. ¿Lo guardo o empezamos ya?",
-                it = "Ti propongo $count tappe in circa $duration: $list. Lo salvo o partiamo subito?",
+                en = "I'd suggest $count stops in about $duration: $list Shall I save it, or start now?",
+                es = "Te propongo $count paradas en unas $duration: $list ¿Lo guardo o empezamos ya?",
+                it = "Ti propongo $count tappe in circa $duration: $list Lo salvo o partiamo subito?",
             )
         }
+    }
+
+    private fun nowhereToEat(c: Context): String = c.say(
+        en = "I found nowhere to eat near the stops, so eat before or bring something.",
+        es = "No encontré dónde comer cerca de las paradas: mejor comer antes o llevar algo.",
+        it = "Non ho trovato dove mangiare vicino alle tappe: meglio mangiare prima o portare qualcosa.",
+    )
+
+    /** La hora de comer, con el sitio ya pensado al armar el itinerario. */
+    fun lunchTimeAt(c: Context, place: Place): String {
+        val name = shortName(place)
+        return c.say(
+            en = "It's a good time for lunch. Shall I take you to $name?",
+            es = "Es buen momento para comer. ¿Te llevo a $name?",
+            it = "È un buon momento per pranzare. Ti porto da $name?",
+        )
     }
 
     /**

@@ -54,6 +54,7 @@ class SecretWorldSession : Session() {
     private var map: CarMap? = null
     private var savedScreen: SavedItinerariesScreen? = null
     private var foundScreen: FoundScreen? = null
+    private var questionScreen: ItineraryQuestionScreen? = null
 
     private fun screens() = carContext.getCarService(ScreenManager::class.java)
 
@@ -91,11 +92,8 @@ class SecretWorldSession : Session() {
             // Por el valor entero, no solo si lo hay: si se cerró con «atrás» en
             // pleno recorrido, vuelve a la vista al pasar a la siguiente parada.
             companion.itinerary.collect { view ->
-                val gone = itineraryScreen?.lifecycle?.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED
                 if (view != null) {
-                    if (itineraryScreen == null || gone) {
-                        itineraryScreen = ItineraryScreen(carContext, companion, images, ::talk, map).also(screens()::push)
-                    }
+                    openItinerary()
                 } else {
                     itineraryScreen?.let { it.closing = true; it.finish() }
                     itineraryScreen = null
@@ -111,6 +109,19 @@ class SecretWorldSession : Session() {
                 } else {
                     savedScreen?.let { it.closing = true; it.finish() }
                     savedScreen = null
+                }
+            }
+        }
+        // Lo que se pregunta para armar uno se puede contestar tocando.
+        lifecycleScope.launch {
+            companion.question.map { it != null }.distinctUntilChanged().collect { shown ->
+                if (shown) {
+                    if (questionScreen == null) {
+                        questionScreen = ItineraryQuestionScreen(carContext, companion, map).also(screens()::push)
+                    }
+                } else {
+                    questionScreen?.let { it.closing = true; it.finish() }
+                    questionScreen = null
                 }
             }
         }
@@ -145,7 +156,7 @@ class SecretWorldSession : Session() {
             override fun listenAgain() = listen()
         }
 
-        val home = NearbyScreen(carContext, companion, images, ::talk, map)
+        val home = NearbyScreen(carContext, companion, images, ::talk, map, ::openItinerary)
         if (PermissionScreen.LOCATION.any { carContext.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) {
             companion.start()
             return home
@@ -157,6 +168,14 @@ class SecretWorldSession : Session() {
             asking.finish()
         }
         return asking
+    }
+
+    /** El itinerario, a la vista: si se salió de él con «atrás», se vuelve a abrir. */
+    private fun openItinerary() {
+        val gone = itineraryScreen?.lifecycle?.currentState == androidx.lifecycle.Lifecycle.State.DESTROYED
+        if (itineraryScreen == null || gone) {
+            itineraryScreen = ItineraryScreen(carContext, companion, images, ::talk, map).also(screens()::push)
+        }
     }
 
     /** Traída desde el teléfono («Hey Google, abre Secret World»): a escuchar. */

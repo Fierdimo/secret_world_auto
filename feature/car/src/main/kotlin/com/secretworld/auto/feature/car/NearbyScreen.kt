@@ -28,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import androidx.car.app.model.Place as CarPlace
 
 /**
@@ -45,6 +46,8 @@ class NearbyScreen internal constructor(
     private val talk: () -> Unit,
     /** El mapa propio de la sesión, si el coche deja pintarlo; si no, el del coche. */
     private val map: CarMap?,
+    /** Vuelve al itinerario en marcha. */
+    private val resume: () -> Unit,
 ) : Screen(carContext) {
 
     init {
@@ -72,7 +75,7 @@ class NearbyScreen internal constructor(
             }
         }
         lifecycleScope.launch {
-            combine(companion.nearby, companion.loading, images.loaded) { places, _, _ -> places }
+            combine(companion.nearby, companion.loading, images.loaded, companion.itinerary) { places, _, _, _ -> places }
                 .conflate()
                 .collect { places ->
                     images.request(places)
@@ -107,7 +110,28 @@ class NearbyScreen internal constructor(
             .build()
         val pane = Pane.Builder()
         val nearest = places.firstOrNull()
+        val tour = companion.itinerary.value?.tour
         when {
+            // Con un itinerario en marcha, lo primero es poder volver a él.
+            tour != null -> {
+                pane.addRow(
+                    Row.Builder()
+                        .setTitle(tour.current.name)
+                        .addText(
+                            android.text.SpannableStringBuilder(carContext.getString(R.string.car_stop_of, tour.index + 1, tour.stops.size))
+                                .append(" · ").append(distance(here.distanceTo(tour.current.position))),
+                        )
+                        .build(),
+                )
+                pane.addAction(
+                    Action.Builder()
+                        .setTitle(carContext.getString(R.string.car_resume))
+                        .setFlags(Action.FLAG_PRIMARY)
+                        .setOnClickListener(resume)
+                        .build(),
+                )
+                pane.addAction(explore())
+            }
             places.isEmpty() && companion.loading.value -> pane.setLoading(true)
             // Sin sitios de Secret World cerca, lo demás (gasolina, comer) sigue a mano.
             nearest == null -> pane.addRow(Row.Builder().setTitle(carContext.getString(R.string.car_nothing_near)).build()).addAction(explore()).addAction(itineraries())
@@ -225,8 +249,10 @@ class NearbyScreen internal constructor(
  */
 internal fun distance(meters: Double, colored: Boolean = true): CharSequence {
     val text = SpannableString(" ")
-    val value = if (meters < 1_000) Distance.create(meters, Distance.UNIT_METERS) else Distance.create(meters / 1_000, Distance.UNIT_KILOMETERS)
-    text.setSpan(DistanceSpan.create(value), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+    // De diez en diez metros: «770 m», no «769,1 m».
+    val value = if (meters < 995) Distance.create((meters / 10).roundToInt() * 10.0, Distance.UNIT_METERS) else Distance.create(meters / 1_000, Distance.UNIT_KILOMETERS)
+    // Exclusivo: si crece al añadir texto detrás, el coche cambia también ese texto por la distancia.
+    text.setSpan(DistanceSpan.create(value), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     return if (colored) distanceColored(text) else text
 }
 

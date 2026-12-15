@@ -18,6 +18,7 @@ import com.secretworld.auto.domain.ConversationMemory
 import com.secretworld.auto.domain.GrammarIntentResolver
 import com.secretworld.auto.domain.IntentPrompt
 import com.secretworld.auto.domain.IntentResolver
+import com.secretworld.auto.domain.ItineraryRequest
 import com.secretworld.auto.domain.LayeredIntentResolver
 import com.secretworld.auto.domain.LlmIntentResolver
 import com.secretworld.auto.domain.Resolution
@@ -163,9 +164,8 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
                 actions?.route(stops)
             }
 
-            override fun search(query: String) {
-                actions?.search(query)
-            }
+            // Dónde comer: en la app, como al explorar, sin dejar el recorrido.
+            override fun eat() = find(CarCategory.RESTAURANT)
 
             override fun narrate(place: Place) = listen(place)
         },
@@ -180,6 +180,13 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     fun startItinerary() = itineraries.startShown()
     fun nextStop() = itineraries.nextStop()
     fun endItinerary() = itineraries.end()
+    fun answerLunch(yes: Boolean) = itineraries.answerLunch(yes)
+    fun eatAt(place: Place) = itineraries.eatAt(place)
+
+    /** Lo que se pregunta para armar un itinerario, para contestarlo también tocando. */
+    val question get() = itineraries.question
+    fun fillItinerary(answer: ItineraryRequest) = itineraries.fill(answer)
+    fun closeQuestion() = itineraries.questionClosed()
     fun startSaved(index: Int) = itineraries.startSaved(index)
     fun showItineraries() = itineraries.showLibrary()
     fun openSaved(index: Int) = itineraries.openSaved(index)

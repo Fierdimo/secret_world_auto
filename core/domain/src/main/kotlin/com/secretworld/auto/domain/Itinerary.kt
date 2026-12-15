@@ -1,5 +1,7 @@
 package com.secretworld.auto.domain
 
+import kotlin.math.abs
+
 /**
  * Lo que le puede interesar a quien viaja. Es la forma de pedir un itinerario
  * sin elegir parada por parada.
@@ -248,7 +250,19 @@ data class ItineraryProposal(
     val startMinute: Int = 0,
     val arrivals: List<Int> = emptyList(),
     val stays: List<Int> = emptyList(),
+    /** Dónde comer, buscado cerca de la parada tras la que toca. `null`: no se ha podido buscar. */
+    val meal: MealPlan? = null,
 )
+
+/**
+ * Dónde comer en un itinerario: [options], lo que hay cerca de la parada, lo que
+ * menos rodeo supone primero. Vacía, se buscó y no hay nada cerca: hay que decirlo
+ * antes de salir, no al llegar la hora.
+ */
+data class MealPlan(val options: List<Place>) {
+    /** Donde se propone comer. */
+    val place: Place? get() = options.firstOrNull()
+}
 
 /**
  * Arma el itinerario a la medida de una petición (SPEC RF-8.7–8.9).
@@ -266,6 +280,15 @@ object ItineraryDesigner {
 
     /** La hora de comer: si el plan la cruza, se para. Minutos desde medianoche. */
     const val LUNCH_FROM = 13 * 60
+
+    /** Lo que se puede adelantar o atrasar la comida para tener dónde. */
+    const val MEAL_SHIFT = 90
+
+    /** Comer un minuto antes o después de lo previsto vale lo que estos metros de rodeo. */
+    private const val METERS_PER_SHIFTED_MINUTE = 10.0
+
+    /** Cuántos sitios para comer se guardan para elegir. */
+    const val MEAL_OPTIONS = 6
 
     /** Sin decir cuánto: lo que dura una tarde corriente. */
     const val DEFAULT_MINUTES = 180
@@ -418,7 +441,11 @@ object ItineraryDesigner {
      */
     fun rebuild(proposal: ItineraryProposal, stops: List<Place>, stays: List<Int>): ItineraryProposal {
         val mealAfter = proposal.mealAfter?.let { meal -> if (stops.isEmpty()) null else meal.coerceAtMost(stops.size - 1) }
-        val from = proposal.from ?: return proposal.copy(stops = stops, stays = stays, mealAfter = mealAfter)
+        // Lo buscado vale mientras se coma tras la misma parada; si no, hay que buscar otra vez.
+        val meal = proposal.meal.takeIf {
+            mealAfter != null && stops[mealAfter].id == proposal.mealAfter?.let(proposal.stops::getOrNull)?.id
+        }
+        val from = proposal.from ?: return proposal.copy(stops = stops, stays = stays, mealAfter = mealAfter, meal = meal)
         var clock = proposal.startMinute
         var here = from
         val arrivals = stops.mapIndexed { index, stop ->
@@ -426,15 +453,75 @@ object ItineraryDesigner {
             val arrival = clock
             clock += stays.getOrElse(index) { DEFAULT_STAY } + if (index == mealAfter) MEAL_MINUTES else 0
             here = stop.position
+            // El rodeo para ir a comer también cuenta.
+            meal?.place?.takeIf { index == mealAfter }?.let { food ->
+                clock += Phrasebook.drivingMinutes(here.distanceTo(food.position))
+                here = food.position
+            }
             arrival
         }
         return proposal.copy(
             stops = stops,
             stays = stays,
             mealAfter = mealAfter,
+            meal = meal,
             arrivals = arrivals,
             minutes = clock - proposal.startMinute,
         )
+    }
+
+    /**
+     * Tras qué paradas se puede comer, por orden de preferencia: la prevista y,
+     * por si allí no hay dónde, las que se dejan a una hora parecida.
+     */
+    fun mealSlots(proposal: ItineraryProposal): List<Int> {
+        val planned = proposal.mealAfter ?: return emptyList()
+        val others = proposal.stops.indices
+            .filter { it != planned && mealShift(proposal, it) <= MEAL_SHIFT }
+            .sortedBy { mealShift(proposal, it) }
+        return listOf(planned) + others
+    }
+
+    /** Cuántos minutos se mueve la comida si se come tras [index] y no tras la parada prevista. */
+    private fun mealShift(proposal: ItineraryProposal, index: Int): Int {
+        val planned = proposal.mealAfter ?: return 0
+        val stays = staysOf(proposal)
+        // A qué hora se sale de cada una, sin contar la comida.
+        fun leaves(at: Int) = (proposal.arrivals.getOrNull(at) ?: 0) + stays[at] - if (at > planned) MEAL_MINUTES else 0
+        return abs(leaves(index) - leaves(planned))
+    }
+
+    /**
+     * Comer donde mejor cae en la ruta: de lo encontrado cerca de cada parada
+     * ([found], por su índice), lo que menos rodeo da, sin mover mucho la hora.
+     * Bajar de un cerro a comer para volver a subirlo no es un buen plan. `null`
+     * si no se encontró nada.
+     */
+    fun withBestMeal(proposal: ItineraryProposal, found: Map<Int, List<Place>>): ItineraryProposal? = found
+        .filterValues { it.isNotEmpty() }
+        .minByOrNull { (slot, options) -> options.minOf { detour(proposal, slot, it) } + mealShift(proposal, slot) * METERS_PER_SHIFTED_MINUTE }
+        ?.let { (slot, options) -> withMeal(proposal, slot, options) }
+
+    /** Los metros de más por ir a [food] tras la parada [after]; tras la última, ir y volver. */
+    private fun detour(proposal: ItineraryProposal, after: Int, food: Place): Double {
+        val stop = proposal.stops[after].position
+        val next = proposal.stops.getOrNull(after + 1)?.position ?: stop
+        return stop.distanceTo(food.position) + food.position.distanceTo(next) - stop.distanceTo(next)
+    }
+
+    /** Comer tras la parada [after], en lo que de [options] menos desvíe hacia la siguiente. */
+    fun withMeal(proposal: ItineraryProposal, after: Int, options: List<Place>): ItineraryProposal {
+        if (after !in proposal.stops.indices) return proposal
+        val ordered = options.sortedBy { detour(proposal, after, it) }
+        val changed = proposal.copy(mealAfter = after, meal = MealPlan(ordered.take(MEAL_OPTIONS)))
+        return rebuild(changed, proposal.stops, staysOf(proposal))
+    }
+
+    /** Otra de las opciones para comer. */
+    fun eatingAt(proposal: ItineraryProposal, place: Place): ItineraryProposal {
+        val meal = proposal.meal?.takeIf { place in it.options } ?: return proposal
+        val changed = proposal.copy(meal = MealPlan(listOf(place) + (meal.options - place)))
+        return rebuild(changed, proposal.stops, staysOf(proposal))
     }
 
     /** Las estancias de la propuesta; si es antigua y no las trae, las de siempre. */

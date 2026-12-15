@@ -47,6 +47,18 @@ class ItineraryConversationTest {
     }
 
     @Test
+    fun `contestar tocando propone sin preguntar mas`() {
+        val conversation = ItineraryConversation()
+        assertNull(conversation.filled(ItineraryRequest(minutes = 60)))
+        conversation.request(ItineraryRequest(area = "Roma"), empty)
+        val plan = conversation.filled(ItineraryRequest(minutes = 120))
+        assertIs<ItineraryConversation.Step.Plan>(plan)
+        assertEquals(120, plan.request.minutes)
+        assertEquals("Roma", plan.request.area)
+        assertEquals(ItineraryConversation.State.Idle, conversation.state)
+    }
+
+    @Test
     fun `sin datos pregunta y la respuesta lleva a planificar`() {
         val conversation = ItineraryConversation()
         val ask = conversation.request(ItineraryRequest(), empty)

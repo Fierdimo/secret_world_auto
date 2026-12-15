@@ -53,4 +53,28 @@
     <string name="car_explore">Explore</string>
     <string name="car_interest">Places of interest</string>
     <string name="car_found_none">Nothing found nearby</string>
+    <string name="car_resume">Back to itinerary</string>
+    <string name="car_arrived">You\'re here</string>
+    <string name="car_finish">Finish</string>
+    <string name="car_finish_question">Finish the itinerary?</string>
+    <string name="car_keep_going">Keep going</string>
+    <string name="car_lunch_time">Time to eat</string>
+    <string name="car_find_food">Find a place to eat</string>
+    <string name="car_how_long">How much time do you have?</string>
+    <string name="car_what_you_like">What do you fancy?</string>
+    <string name="car_like_all">A bit of everything</string>
+    <string name="car_like_history">History</string>
+    <string name="car_like_art">Art</string>
+    <string name="car_like_religion">Churches</string>
+    <string name="car_like_nature">Nature</string>
+    <string name="car_like_city">City</string>
+    <string name="car_all_day">All day</string>
+    <plurals name="car_hours">
+        <item quantity="one">%d hour</item>
+        <item quantity="other">%d hours</item>
+    </plurals>
+    <string name="car_eat_at">Lunch at %1$s</string>
+    <string name="car_lunch_at">Lunch at %1$s</string>
+    <string name="car_no_food">No places to eat nearby</string>
+    <string name="car_pick_food">Where to eat</string>
 </resources>

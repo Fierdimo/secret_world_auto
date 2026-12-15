@@ -5,6 +5,7 @@ import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.ItineraryDesigner
 import com.secretworld.auto.domain.ItineraryProposal
 import com.secretworld.auto.domain.ItineraryRequest
+import com.secretworld.auto.domain.MealPlan
 import com.secretworld.auto.domain.Pace
 import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.SavedItinerary
@@ -32,6 +33,7 @@ class SavedItineraries(context: Context) {
             .put("pace", (proposal.request.pace ?: Pace.NORMAL).name)
             .put("mealAfter", proposal.mealAfter ?: -1)
             .put("stays", JSONArray(proposal.stays))
+            .put("meal", proposal.meal?.let { JSONArray(it.options.map(::placeJson)) })
             .put("stops", JSONArray(proposal.stops.map(::placeJson)))
         val rest = entries().filter { it.optString("id") != id }
         write(listOf(entry) + rest)
@@ -56,6 +58,10 @@ class SavedItineraries(context: Context) {
                 request = ItineraryRequest(pace = pace),
                 from = here,
                 startMinute = nowMinute,
+                // Que no hubiera nada se vuelve a mirar: quizá ya lo hay.
+                meal = json.optJSONArray("meal")
+                    ?.let { array -> MealPlan((0 until array.length()).map { placeOf(array.getJSONObject(it)) }) }
+                    ?.takeIf { it.options.isNotEmpty() },
             )
             SavedItinerary(json.getString("id"), json.optLong("savedAt"), ItineraryDesigner.rebuild(base, stops, stays))
         }.getOrNull()
@@ -89,6 +95,8 @@ class SavedItineraries(context: Context) {
         .put("image", place.imageUrl)
         .put("summary", place.summary)
         .put("contentLanguage", place.contentLanguage?.code)
+        .put("kind", place.kind)
+        .put("address", place.address)
 
     private fun placeOf(json: JSONObject) = Place(
         id = json.getString("id"),
@@ -102,6 +110,8 @@ class SavedItineraries(context: Context) {
         imageUrl = json.optString("image").takeIf { it.isNotEmpty() && it != "null" },
         summary = json.optString("summary").takeIf { it.isNotEmpty() && it != "null" },
         contentLanguage = VoiceLanguage.fromTag(json.optString("contentLanguage")),
+        kind = json.optString("kind").takeIf { it.isNotEmpty() && it != "null" },
+        address = json.optString("address").takeIf { it.isNotEmpty() && it != "null" },
     )
 
     private companion object {

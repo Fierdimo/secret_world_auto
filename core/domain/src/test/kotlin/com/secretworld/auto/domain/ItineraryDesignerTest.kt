@@ -107,6 +107,64 @@ class ItineraryDesignerTest {
         assertNull(afternoon.mealAfter)
     }
 
+    private fun day() = ItineraryDesigner.plan(here, all, ItineraryRequest(dayPart = DayPart.FULL_DAY), TravellerProfile(), tenAm)
+    private val context = Phrasebook.Context(here, emptyList(), ConversationMemory(), VoiceLanguage.SPANISH)
+    private val near = place("osm:1", "La Cevichería", 0.001, 0.001, kind = "restaurant")
+    private val far = place("osm:2", "El Lejano", 0.03, 0.03, kind = "restaurant")
+
+    @Test
+    fun `donde comer se propone al armarlo, y el que menos desvia primero`() {
+        val plan = day()
+        val fed = ItineraryDesigner.withMeal(plan, plan.mealAfter!!, listOf(far, near))
+        assertEquals(near, fed.meal?.place)
+        assertEquals(plan.stops, fed.stops)
+        assertTrue("La Cevichería" in Phrasebook.proposeItinerary(context, fed))
+        val other = ItineraryDesigner.eatingAt(fed, far)
+        assertEquals(far, other.meal?.place)
+        assertTrue(other.minutes > fed.minutes, "el rodeo para comer cuenta")
+    }
+
+    @Test
+    fun `sin donde comer cerca se avisa al proponerlo, y sin haber buscado no`() {
+        val plan = day()
+        val none = ItineraryDesigner.withMeal(plan, plan.mealAfter!!, emptyList())
+        assertTrue("No encontré dónde comer" in Phrasebook.proposeItinerary(context, none))
+        assertTrue("No encontré" !in Phrasebook.proposeItinerary(context, plan))
+    }
+
+    @Test
+    fun `se puede comer tras otra parada a una hora parecida`() {
+        val plan = day()
+        val slots = ItineraryDesigner.mealSlots(plan)
+        assertEquals(plan.mealAfter, slots.first())
+        assertEquals(slots.distinct(), slots)
+        assertTrue(slots.all { it in plan.stops.indices })
+    }
+
+    @Test
+    fun `se come donde menos rodeo da, no por fuerza tras la parada prevista`() {
+        fun food(id: String, lat: Double, lon: Double) = place(id, "Restaurante $id", lat, lon, kind = "restaurant")
+        // Dos paradas juntas en un cerro y otra lejos; los restaurantes, abajo, de camino a la tercera.
+        val stops = listOf(place("a", "Mirador", 0.0, 0.0), place("b", "Convento", 0.0, 0.002), place("c", "Castillo", 0.0, 0.020))
+        val base = ItineraryProposal(stops, 0, mealAfter = 0, request = ItineraryRequest(), from = here, startMinute = 12 * 60 + 40)
+        val plan = ItineraryDesigner.rebuild(base, stops, listOf(40, 25, 60))
+        val below = food("x", 0.0, 0.008)
+        val fed = ItineraryDesigner.withBestMeal(plan, mapOf(0 to listOf(below), 1 to listOf(below)))
+        assertEquals(1, fed?.mealAfter)
+        // Si tras la prevista hay algo al lado, no se mueve la hora.
+        val beside = food("y", 0.0, 0.0005)
+        assertEquals(0, ItineraryDesigner.withBestMeal(plan, mapOf(0 to listOf(beside), 1 to listOf(below)))?.mealAfter)
+        assertNull(ItineraryDesigner.withBestMeal(plan, mapOf(0 to emptyList())))
+    }
+
+    @Test
+    fun `quitar la parada de la comida obliga a buscar otra vez, quitar otra no`() {
+        val plan = day()
+        val fed = ItineraryDesigner.withMeal(plan, plan.mealAfter!!, listOf(near))
+        assertNull(ItineraryDesigner.without(fed, fed.stops[fed.mealAfter!!]).meal)
+        assertEquals(near, ItineraryDesigner.restayed(fed, fed.stops.first(), 1.5).meal?.place)
+    }
+
     @Test
     fun `comer pedido se respeta aunque no sea la hora`() {
         val proposal = ItineraryDesigner.plan(here, all, ItineraryRequest(minutes = 240, meal = true), TravellerProfile(), threePm)

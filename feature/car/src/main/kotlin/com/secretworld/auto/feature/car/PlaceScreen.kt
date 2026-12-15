@@ -41,26 +41,17 @@ class PlaceScreen internal constructor(
     private val story: Boolean = true,
 ) : Screen(carContext) {
 
-    /** Lo que hace la voz con este sitio: el botón cambia con ello. */
-    private enum class Sound { NONE, PREPARING, PLAYING }
-
-    private fun sound(state: NarrationController.State): Sound = when (state) {
-        is NarrationController.State.Synthesizing -> if (state.placeName == place.name) Sound.PREPARING else Sound.NONE
-        is NarrationController.State.Playing -> if (state.placeName == place.name) Sound.PLAYING else Sound.NONE
-        else -> Sound.NONE
-    }
-
     init {
         images.request(listOf(place))
         lifecycleScope.launch { images.loaded.collect { invalidate() } }
         // «Escuchar», «Preparando…» o «Detener», según lo que suene.
         lifecycleScope.launch {
-            companion.narration.state.map(::sound).distinctUntilChanged().drop(1).collect { invalidate() }
+            companion.narration.state.map { soundOf(it, place) }.distinctUntilChanged().drop(1).collect { invalidate() }
         }
         // Al salir de la ficha, su historia se calla; lo demás (otro sitio, un aviso) sigue.
         lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
-                if (sound(companion.narration.state.value) != Sound.NONE) companion.interrupt()
+                if (soundOf(companion.narration.state.value, place) != Sound.NONE) companion.interrupt()
             }
         })
         map?.let { own ->
@@ -86,25 +77,13 @@ class PlaceScreen internal constructor(
         // En la tarjeta, corta: lo demás lo cuenta «Escuchar».
         if (story) shortSummary(companion.textFor(place), maxChars = if (map != null) CARD_SUMMARY_CHARS else FULL_SUMMARY_CHARS)?.let(row::addText)
 
-        val listen = Action.Builder()
-        when (sound(companion.narration.state.value)) {
-            Sound.NONE -> listen.setTitle(carContext.getString(R.string.car_listen)).setOnClickListener { companion.listen(place) }
-            // Mientras se prepara, el botón lo dice y no se puede volver a pulsar.
-            Sound.PREPARING -> {
-                listen.setTitle(carContext.getString(R.string.car_preparing)).setOnClickListener { }
-                if (carContext.carAppApiLevel >= ENABLED_API) listen.setEnabled(false)
-            }
-            Sound.PLAYING -> listen.setTitle(carContext.getString(R.string.car_stop_listening)).setOnClickListener { companion.interrupt() }
-        }
-        if (carContext.carAppApiLevel >= PRIMARY_ACTION_API) listen.setFlags(Action.FLAG_PRIMARY)
-
         val go = Action.Builder()
             .setTitle(carContext.getString(R.string.car_take_me_there))
             .setOnClickListener(::navigate)
 
         val pane = Pane.Builder().addRow(row.build())
         if (story) {
-            pane.addAction(listen.build()).addAction(go.build())
+            pane.addAction(listenAction(carContext, companion, place, primary = true)).addAction(go.build())
         } else {
             // Sin historia, lo único que hay que hacer es ir.
             if (carContext.carAppApiLevel >= PRIMARY_ACTION_API) go.setFlags(Action.FLAG_PRIMARY)
@@ -124,12 +103,6 @@ class PlaceScreen internal constructor(
     private fun navigate() = CarNavigation.to(carContext, place)
 
     private companion object {
-        /** La acción principal, resaltada, desde la API 4 del coche. */
-        const val PRIMARY_ACTION_API = 4
-
-        /** Botones desactivados, desde la API 5. */
-        const val ENABLED_API = 5
-
         /** La foto en la ficha, desde la API 4. */
         const val PANE_IMAGE_API = 4
 
