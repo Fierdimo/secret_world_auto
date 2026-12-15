@@ -184,7 +184,14 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             override fun narrate(place: Place) = listen(place)
         },
         online = { network.online },
-        onTour = { stops -> if (stops != null) offline.tour(state.value.position, stops) else offline.tourEnded() },
+        onTour = { stops ->
+            when {
+                stops == null -> offline.tourEnded()
+                // Hasta la primera posición de verdad se está en Roma: desde la primera parada.
+                vehicle.located -> offline.tour(state.value.position, stops)
+                else -> offline.tour(stops.first().position, stops)
+            }
+        },
     )
 
     /** El itinerario en pantalla: la propuesta o el recorrido en marcha. */
@@ -218,6 +225,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         started = true
         network.start()
         vehicle.start()
+        itineraries.restore()
         scope.launch { vehicle.state.collect(::onMove) }
         // Volvió la red: lo de esta zona, que sin ella pudo quedarse a medias.
         scope.launch { network.comebacks.drop(1).collect { loadZone(state.value.position) } }

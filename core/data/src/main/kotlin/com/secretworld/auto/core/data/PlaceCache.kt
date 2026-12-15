@@ -125,54 +125,6 @@ class PlaceCache(root: File) {
 
     private fun String.slug(): String = map { if (it.isLetterOrDigit()) it else '_' }.joinToString("").take(60)
 
-    /** La ficha como se guarda. Es el [Place] entero; el dominio no serializa. */
-    @Serializable
-    private data class StoredPlace(
-        val id: String,
-        val name: String,
-        val lat: Double,
-        val lon: Double,
-        val narrationSeconds: Int,
-        val languages: List<String>,
-        val city: String? = null,
-        val imageUrl: String? = null,
-        val summary: String? = null,
-        val contentLanguage: String? = null,
-        val kind: String? = null,
-        val address: String? = null,
-    ) {
-        fun toPlace() = Place(
-            id = id,
-            name = name,
-            position = Coordinates(lat, lon),
-            narrationSeconds = narrationSeconds,
-            languages = languages.mapNotNull { VoiceLanguage.fromTag(it) }.toSet(),
-            city = city,
-            imageUrl = imageUrl,
-            summary = summary,
-            contentLanguage = contentLanguage?.let { VoiceLanguage.fromTag(it) },
-            kind = kind,
-            address = address,
-        )
-
-        companion object {
-            fun of(place: Place) = StoredPlace(
-                id = place.id,
-                name = place.name,
-                lat = place.position.latitude,
-                lon = place.position.longitude,
-                narrationSeconds = place.narrationSeconds,
-                languages = place.languages.map { it.code },
-                city = place.city,
-                imageUrl = place.imageUrl,
-                summary = place.summary,
-                contentLanguage = place.contentLanguage?.code,
-                kind = place.kind,
-                address = place.address,
-            )
-        }
-    }
-
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
         const val CELL_DEGREES = 0.02
@@ -182,5 +134,53 @@ class PlaceCache(root: File) {
         const val FRESH_MS = 7L * 24 * 3600 * 1000
         /** Hasta aquí lo pedido sirve como si se pidiera desde donde se está. */
         const val SAME_SPOT_M = 500.0
+    }
+}
+
+/** La ficha como se guarda. Es el [Place] entero; el dominio no serializa. */
+@Serializable
+internal data class StoredPlace(
+    val id: String,
+    val name: String,
+    val lat: Double,
+    val lon: Double,
+    val narrationSeconds: Int,
+    val languages: List<String>,
+    val city: String? = null,
+    val imageUrl: String? = null,
+    val summary: String? = null,
+    val contentLanguage: String? = null,
+    val kind: String? = null,
+    val address: String? = null,
+) {
+    fun toPlace() = Place(
+        id = id,
+        name = name,
+        position = Coordinates(lat, lon),
+        narrationSeconds = narrationSeconds,
+        languages = languages.mapNotNull { VoiceLanguage.fromTag(it) }.toSet(),
+        city = city,
+        imageUrl = imageUrl,
+        summary = summary,
+        contentLanguage = contentLanguage?.let { VoiceLanguage.fromTag(it) },
+        kind = kind,
+        address = address,
+    )
+
+    companion object {
+        fun of(place: Place) = StoredPlace(
+            id = place.id,
+            name = place.name,
+            lat = place.position.latitude,
+            lon = place.position.longitude,
+            narrationSeconds = place.narrationSeconds,
+            languages = place.languages.map { it.code },
+            city = place.city,
+            imageUrl = place.imageUrl,
+            summary = place.summary,
+            contentLanguage = place.contentLanguage?.code,
+            kind = place.kind,
+            address = place.address,
+        )
     }
 }

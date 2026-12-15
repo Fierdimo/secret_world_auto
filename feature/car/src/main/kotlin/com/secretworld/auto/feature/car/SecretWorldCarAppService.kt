@@ -20,6 +20,7 @@ import androidx.lifecycle.lifecycleScope
 import com.secretworld.auto.domain.Place
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -95,9 +96,12 @@ class SecretWorldSession : Session() {
         lifecycleScope.launch {
             // Por el valor entero, no solo si lo hay: si se cerró con «atrás» en
             // pleno recorrido, vuelve a la vista al pasar a la siguiente parada.
+            // Uno retomado puede llegar antes que la pantalla de inicio, que va debajo.
+            lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
             companion.itinerary.collect { view ->
                 if (view != null) {
-                    openItinerary()
+                    // Quedó a medias la última vez: lo ofrece la tarjeta de inicio.
+                    if (!view.resumed) openItinerary()
                 } else {
                     itineraryScreen?.let { it.closing = true; it.finish() }
                     itineraryScreen = null

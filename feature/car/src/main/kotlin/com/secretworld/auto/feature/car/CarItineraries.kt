@@ -1,12 +1,12 @@
 package com.secretworld.auto.feature.car
 
 import android.content.Context
-import android.os.SystemClock
 import android.util.Log
 import com.secretworld.auto.core.data.CatalogueRepository
 import com.secretworld.auto.core.data.NominatimAreas
 import com.secretworld.auto.core.data.OsmPlaceSearch
 import com.secretworld.auto.core.data.SavedItineraries
+import com.secretworld.auto.core.data.TourStore
 import com.secretworld.auto.core.data.TravellerProfiles
 import com.secretworld.auto.domain.ConversationMemory
 import com.secretworld.auto.domain.Coordinates
@@ -81,6 +81,8 @@ class CarItineraries internal constructor(
     data class View(val proposal: ItineraryProposal, val tour: Tour?, val moment: Moment = Moment.DRIVING,
         /** Si tras la parada de ahora queda por parar a comer. */
         val mealNext: Boolean = false,
+        /** Quedó a medias antes de cerrarse la app: se ofrece volver a él, no se abre solo. */
+        val resumed: Boolean = false,
     )
 
     /** Por dónde va el recorrido: de camino a la parada, en ella, a la hora de comer o comiendo. */
@@ -92,6 +94,7 @@ class CarItineraries internal constructor(
     private val conversation = ItineraryConversation()
     private val profiles = TravellerProfiles(context)
     private val saved = SavedItineraries(context)
+    private val store = TourStore(context.filesDir)
     private val areas = NominatimAreas()
 
     private val _view = MutableStateFlow<View?>(null)
@@ -115,6 +118,7 @@ class CarItineraries internal constructor(
     private val visited = mutableSetOf<String>()
     private val heard = mutableSetOf<String>()
     private var arrivedAt: String? = null
+    private var arrivedAtMs = 0L
     private var mealAfter: Int? = null
     private var storyOffered: Place? = null
     private var moveOnOffered = false
@@ -212,7 +216,10 @@ class CarItineraries internal constructor(
 
     /** Se pidió la historia de un sitio: en un recorrido, cuenta para el resumen final. */
     fun heard(place: Place) {
-        if (tour != null) heard += place.id
+        if (tour != null) {
+            heard += place.id
+            remember()
+        }
         // Ya la está oyendo: no hay nada que contestar.
         if (storyOffered?.id == place.id) storyOffered = null
     }
@@ -524,7 +531,7 @@ class CarItineraries internal constructor(
         conversation.reset()
         plan = proposal
         tour = Tour(proposal.stops)
-        tourStartedAt = SystemClock.elapsedRealtime()
+        tourStartedAt = System.currentTimeMillis()
         visited.clear()
         heard.clear()
         mealAfter = proposal.mealAfter
@@ -546,6 +553,7 @@ class CarItineraries internal constructor(
         val stop = current.current
         if (arrivedAt == stop.id) return
         arrivedAt = stop.id
+        arrivedAtMs = System.currentTimeMillis()
         Log.i(TAG, "llegada a ${stop.name} (parada ${current.index + 1} de ${current.stops.size})")
         visited += stop.id
         profiles.update { it.visited(listOf(stop)) }
@@ -569,6 +577,7 @@ class CarItineraries internal constructor(
             storyOffered = null
             if (!yes) return advance(c)
             heard += stop.id
+            remember()
             memory.focusOn(stop)
             val intro = Phrasebook.playing(c, stop)
             voice.say(intro) { voice.narrate(stop) }
@@ -642,18 +651,72 @@ class CarItineraries internal constructor(
     /** El recorrido, a la vista, por donde va. */
     private fun show(now: Tour) {
         plan?.let { _view.value = View(it, now, moment(), mealNext(now)) }
+        remember()
+    }
+
+    /** Apunta por dónde va, por si la app se cierra: al volver se retoma ([restore]). */
+    private fun remember() {
+        val now = tour ?: return
+        val proposal = plan ?: return
+        store.save(
+            TourStore.Progress(
+                proposal = proposal,
+                index = now.index,
+                mealAfter = mealAfter,
+                startedAt = tourStartedAt,
+                visited = visited.toSet(),
+                heard = heard.toSet(),
+                arrivedAt = arrivedAtMs.takeIf { arrivedAt == now.current.id },
+                lunchOffered = lunchOffered,
+                eating = eating,
+                savedId = editingId,
+            ),
+        )
+    }
+
+    /**
+     * El recorrido que quedó a medias al cerrarse la app —se desconectó el
+     * teléfono en una parada—, por donde iba. Sin decir nada ni abrirse encima:
+     * la tarjeta de inicio ofrece volver a él.
+     */
+    fun restore() {
+        if (tour != null) return
+        val left = store.load() ?: return
+        val now = Tour(left.proposal.stops, left.index)
+        Log.i(TAG, "se retoma el recorrido: parada ${now.index + 1} de ${now.stops.size}, ${now.current.name}")
+        plan = left.proposal
+        tour = now
+        tourStartedAt = left.startedAt
+        visited += left.visited
+        heard += left.heard
+        mealAfter = left.mealAfter
+        lunchOffered = left.lunchOffered
+        eating = left.eating
+        editingId = left.savedId
+        left.arrivedAt?.let { at ->
+            arrivedAt = now.current.id
+            arrivedAtMs = at
+            // Lo que quede de la visita. Si ya se pasó, no se dice nada: «Siguiente» está a mano.
+            val stay = left.proposal.stays.getOrNull(now.index) ?: return@let
+            val rest = stay - ((System.currentTimeMillis() - at) / 60_000).toInt()
+            if (rest > 0 && !lunchOffered && eating == null) scheduleMoveOn(now, rest)
+        }
+        memory.listed(now.stops)
+        _view.value = View(left.proposal, now, moment(), mealNext(now), resumed = true)
+        onTour(now.stops.drop(now.index))
     }
 
     private fun mealNext(now: Tour): Boolean = mealAfter == now.index
 
     private fun finish(c: Phrasebook.Context): String {
-        val minutes = ((SystemClock.elapsedRealtime() - tourStartedAt) / 60_000).toInt()
+        val minutes = ((System.currentTimeMillis() - tourStartedAt) / 60_000).toInt()
         val reply = Phrasebook.itineraryFinished(c, visited.size, heard.size, minutes)
         tour = null
         plan = null
         eating = null
         foodJob?.cancel()
         onTour(null)
+        store.clear()
         editingId = null
         clearOffers()
         _view.value = null
