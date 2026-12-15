@@ -112,6 +112,32 @@ class CatalogueRepositoryTest {
         assertTrue(places.any { it.name == "Baths of Titus" })
     }
 
+    @Test
+    fun `una ficha de nombre corto no quita las de Wikipedia`() = runTest {
+        // «Big Ben» se quedaba en nada al comparar, y en Londres no salía ningún sitio.
+        val london = Coordinates(51.5074, -0.1278)
+        fun dto(id: Long, name: String) = PlaceDto(
+            oid = id, name = name, imagePath = "https://sworld.co.uk/x.jpeg",
+            description = "One of the most recognisable landmarks of the city, and it hides more than one secret inside.", languageCode = "en",
+            address = PlaceAddressDto(51.5007, -0.1246, NamedDto("Londra"), NamedDto("Regno Unito")),
+        )
+        val api = FakeApi(response = PlacesResponse(data = listOf(dto(1, "Big Ben"), dto(2, "London"), dto(3, "Westminster Palace"))))
+        val spanish = com.secretworld.auto.domain.VoiceLanguage.SPANISH
+        val cache = PlaceCache(java.nio.file.Files.createTempDirectory("places").toFile())
+        val wiki = listOf(
+            place("wiki:Q1", "Museo Británico", Coordinates(51.5194, -0.1270)),
+            place("wiki:Q2", "London Eye", Coordinates(51.5033, -0.1196)),
+            place("wiki:Q3", "Big Ben", Coordinates(51.5007, -0.1246)),
+        )
+        cache.around(london, "wikidata", spanish) { wiki }
+
+        val all = CatalogueRepository(api, WikipediaPlaces(), cache).nearby(london, language = spanish).places.map { it.id }
+        assertEquals(setOf("wiki:Q1", "wiki:Q2"), all.filter { it.startsWith("wiki:") }.toSet())
+        // Quien solo narra en español no se queda sin el Big Ben porque el catálogo lo tenga en inglés.
+        val own = CatalogueRepository(api, WikipediaPlaces(), cache, ownLanguageOnly = true).nearby(london, language = spanish).places.map { it.id }
+        assertEquals(wiki.map { it.id }.toSet(), own.filter { it.startsWith("wiki:") }.toSet())
+    }
+
     private fun place(id: String, name: String, position: Coordinates) =
         com.secretworld.auto.domain.Place(id, name, position, 60, setOf(com.secretworld.auto.domain.VoiceLanguage.ENGLISH))
 

@@ -3,6 +3,7 @@ package com.secretworld.auto.core.data
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.NarrationTextSource
 import com.secretworld.auto.domain.Place
+import com.secretworld.auto.domain.PlaceKinds
 import com.secretworld.auto.domain.VoiceLanguage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,6 +26,11 @@ class CatalogueRepository(
     private val wikipedia: WikipediaPlaces? = null,
     /** Lo consultado, por zona, para cuando no hay cobertura. */
     private val cache: PlaceCache? = null,
+    /**
+     * Si quien pregunta solo narra fichas en su idioma. Entonces una en inglés no
+     * puede quitar de en medio la de Wikipedia en español: se quedaba sin ninguna.
+     */
+    private val ownLanguageOnly: Boolean = false,
 ) : NarrationTextSource {
 
     /**
@@ -124,9 +130,9 @@ class CatalogueRepository(
         if (around.places.isEmpty()) return catalogue
 
         val nearEnough = catalogue.places.filter { position.distanceTo(it.position) < NEAR_ENOUGH_METERS }
-        val known = nearEnough.map { normalise(it.name) }
+        val known = nearEnough.filter { !PlaceKinds.isCityGuide(it) && (!ownLanguageOnly || it.contentLanguage == null || it.contentLanguage == language) }
         val extra = around.places
-            .filterNot { wikiPlace -> known.any { it.contains(normalise(wikiPlace.name)) || normalise(wikiPlace.name).contains(it) } }
+            .filterNot { wikiPlace -> known.any { samePlace(it, wikiPlace) } }
             // Dos elementos de Wikidata pueden acabar en artículos con el mismo
             // título (la Domus Aurea salía dos veces): se queda el más cercano.
             .sortedBy { position.distanceTo(it.position) }
@@ -140,6 +146,18 @@ class CatalogueRepository(
         } else {
             Result(merged, catalogue.source, catalogue.failure, ranking)
         }
+    }
+
+    /**
+     * El mismo sitio: uno lleva el nombre del otro y están juntos. De un nombre
+     * de palabras cortas no queda nada al normalizar, y lo vacío está en todo:
+     * «Big Ben» quitaba Londres entero. Esos, solo si se llaman igual.
+     */
+    private fun samePlace(a: Place, b: Place): Boolean {
+        val one = normalise(a.name)
+        val other = normalise(b.name)
+        if (one.isEmpty() || other.isEmpty()) return a.name.trim().equals(b.name.trim(), ignoreCase = true)
+        return (" $one ".contains(" $other ") || " $other ".contains(" $one ")) && a.position.distanceTo(b.position) < SAME_PLACE_METERS
     }
 
     private fun normalise(name: String): String =
@@ -169,5 +187,7 @@ class CatalogueRepository(
         const val DEFAULT_RADIUS_KM = 25
         /** Más lejos que esto, un lugar no es "de alrededor" para nadie. */
         const val NEAR_ENOUGH_METERS = 50_000.0
+        /** Las coordenadas del catálogo no son exactas. */
+        const val SAME_PLACE_METERS = 1_500.0
     }
 }

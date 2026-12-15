@@ -551,13 +551,20 @@ object ItineraryDesigner {
      * Lo mejor de [places] para preparar un viaje desde casa: lo editorial, y de
      * Wikipedia lo más conocido —[ranking], del más al menos— que encaja con
      * [interests]. Sin esto se elige lo más cercano al centro, aunque al lado esté
-     * el Duomo. Lo conocido que no encaja va también: completa si falta.
+     * el Duomo. Lo conocido que no encaja va también: completa si falta. Quien no
+     * pide arte no quiere dos museos pegados, que se llevan la mañana: el mejor.
      */
     fun highlights(places: List<Place>, ranking: List<String>, interests: Set<Interest>): List<Place> {
         val rank = ranking.withIndex().associate { (index, id) -> id to index }
-        val known = places.filter { it.id in rank }.sortedBy { rank.getValue(it.id) }
+        val known = places.filter { it.id in rank }.sortedBy { rank.getValue(it.id) }.fold(emptyList<Place>()) { kept, place ->
+            val again = Interest.ART !in interests && StopKind.of(place) == StopKind.MUSEUM &&
+                kept.any { StopKind.of(it) == StopKind.MUSEUM && it.position.distanceTo(place.position) < MUSEUMS_APART_M }
+            if (again) kept else kept + place
+        }
         val best = (known.filter { interests.isEmpty() || matches(it, interests) }.take(HIGHLIGHTS) + known.take(HIGHLIGHTS)).mapTo(HashSet()) { it.id }
-        return places.filter { it.id !in rank || it.id in best }
+        // Varias fichas en el mismo punto son temas, no sitios: «Sunday roast», en el centro de Londres.
+        val piled = places.filter { it.id !in rank }.groupingBy { it.position }.eachCount().filterValues { it >= PILED }.keys
+        return places.filter { if (it.id in rank) it.id in best else it.position !in piled }
     }
 
     /** Con parada para comer, tras la visita que termina pasada la hora; si ninguna, tras la última. Falta buscar dónde. */
@@ -669,6 +676,8 @@ object ItineraryDesigner {
 
     /** Entre cuántos de los más conocidos se elige: el doble de las paradas de un día. */
     private const val HIGHLIGHTS = 12
+    private const val MUSEUMS_APART_M = 1_500.0
+    private const val PILED = 3
 
     private const val USUAL_START = 10 * 60
     private const val EARLIEST_START = 8 * 60

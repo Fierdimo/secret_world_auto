@@ -109,9 +109,9 @@ internal fun TripDetail(
     var deleting by rememberSaveable { mutableStateOf(false) }
     var timing by rememberSaveable { mutableStateOf(false) }
     var entered by rememberSaveable { mutableStateOf(false) }
-    val aperture = remember { Animatable(if (entered) OPEN else PEEKING) }
+    val aperture = remember { Animatable(if (entered) OPEN else if (draft) PEEKING else CLOSED) }
     LaunchedEffect(Unit) {
-        aperture.animateTo(OPEN, tween(620, easing = FastOutSlowInEasing))
+        aperture.animateTo(OPEN, tween(if (draft) 620 else 900, easing = FastOutSlowInEasing))
         entered = true
     }
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER

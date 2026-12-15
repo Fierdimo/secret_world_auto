@@ -113,4 +113,17 @@ class ItineraryLibraryTest {
         val best = ItineraryDesigner.highlights(minor + duomo + editorial, ranking, emptySet())
         assertEquals(setOf(duomo, editorial) + minor.take(11), best.toSet())
     }
+
+    @Test
+    fun `ni dos museos pegados ni fichas amontonadas en el centro`() {
+        val gallery = place("wiki:1", "Museo Nacional")
+        val portraits = place("wiki:2", "Museo del Retrato")
+        val abbey = place("wiki:3", "Abadía")
+        val topics = (1..3).map { place("$it", "Tema $it").copy(position = Coordinates(10.5, -75.5)) }
+        val ranking = listOf(gallery.id, portraits.id, abbey.id)
+        val all = listOf(gallery, portraits, abbey) + topics
+        assertEquals(listOf(gallery, abbey), ItineraryDesigner.highlights(all, ranking, emptySet()))
+        // Quien pide arte sí quiere los dos.
+        assertEquals(listOf(gallery, portraits, abbey), ItineraryDesigner.highlights(all, ranking, setOf(Interest.ART)))
+    }
 }

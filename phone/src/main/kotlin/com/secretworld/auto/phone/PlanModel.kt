@@ -62,6 +62,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         // Desde casa interesa lo mejor de la ciudad, no lo que cae más cerca del centro.
         wikipedia = WikipediaPlaces(famous = true),
         cache = PlaceCache(app.filesDir),
+        ownLanguageOnly = true,
     )
     private val meals = MealFinder(OsmPlaceSearch(areas, language))
     private val cities = CitySearch(app, language, areas)
@@ -172,7 +173,9 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         planning?.cancel()
         planning = viewModelScope.launch {
             val found = runCatching { catalogue.nearby(city.position, language = language) }.getOrNull()
-            val places = ItineraryDesigner.highlights(stopsOf(found, city.position), found?.ranking.orEmpty(), wanted.interests)
+            // La ciudad se llama como la eligió: Wikipedia dice «Chelsea» o «Reino Unido» de lo que hay en Londres.
+            val around = stopsOf(found, city.position).map { if (it.isFromWikipedia && city.detail != null) it.copy(city = city.name) else it }
+            val places = ItineraryDesigner.highlights(around, found?.ranking.orEmpty(), wanted.interests)
             val request = ItineraryRequest(
                 minutes = wanted.hours?.times(60),
                 dayPart = DayPart.FULL_DAY.takeIf { wanted.hours == null },

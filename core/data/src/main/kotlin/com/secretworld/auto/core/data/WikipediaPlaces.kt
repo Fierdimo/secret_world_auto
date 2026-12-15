@@ -47,7 +47,7 @@ class WikipediaPlaces(
 ) {
 
     /** Con qué nombre se guarda: lo más conocido y lo más cercano no se mezclan. */
-    val cacheKey: String get() = if (famous) "wikidata-famous" else "wikidata"
+    val cacheKey: String get() = if (famous) "wikidata-famous-3" else "wikidata"
 
     /** Lo que se encontró alrededor, y cómo se llama la ciudad según Wikipedia. */
     data class Around(val places: List<Place>, val city: String?)
@@ -58,7 +58,15 @@ class WikipediaPlaces(
         }
 
     /** Un sitio con coordenadas en la Wikipedia de [wiki]. [distance], a cuánto está o, por fama, su puesto. */
-    private data class Hit(val wiki: VoiceLanguage, val pageId: String, val title: String, val position: Coordinates, val distance: Double)
+    private data class Hit(
+        val wiki: VoiceLanguage,
+        val pageId: String,
+        val title: String,
+        val position: Coordinates,
+        val distance: Double,
+        /** Si ya se sabe que se visita; si no, lo dirá la primera frase. */
+        val sure: Boolean = true,
+    )
 
     /**
      * **Los mismos sitios en los tres idiomas.** Cada Wikipedia tiene artículos
@@ -123,8 +131,7 @@ class WikipediaPlaces(
 
         val places = chosen.mapNotNull { (key, hit) ->
             val (wiki, page) = pages[key] ?: return@mapNotNull null
-            // Una marca con sede en la ciudad también tiene coordenadas: «Gucci».
-            if (famous && BUSINESS.containsMatchIn(page.extract.take(160))) return@mapNotNull null
+            if (famous && (Visitable.gone(page.extract) || !hit.sure && !Visitable.byText(page.extract))) return@mapNotNull null
             Place(
                 id = "${Place.WIKIPEDIA_PREFIX}$key",
                 name = spokenTitle(page.title),
@@ -171,24 +178,41 @@ class WikipediaPlaces(
     }
 
     /**
-     * Lo más conocido alrededor: lo que más artículos enlazan, en ese orden. El
-     * buscador de Wikipedia lo ordena y, en la misma petición, da las coordenadas.
+     * Lo más conocido alrededor, en ese orden: lo que más se lee y lo que más
+     * artículos enlazan. Solo por enlaces, en Lisboa iba antes el panteón de los
+     * Braganza —lo enlaza cada rey— que la torre de Belém. El buscador de
+     * Wikipedia lo ordena y, en la misma petición, da las coordenadas.
      */
-    private fun renowned(wiki: VoiceLanguage, position: Coordinates): Pair<List<Hit>, String?> {
-        val body = get(
-            api(wiki).newBuilder()
-                .addQueryParameter("action", "query")
-                .addQueryParameter("generator", "search")
-                .addQueryParameter("gsrsearch", "nearcoord:${FAMOUS_KM}km,${position.latitude},${position.longitude}")
-                .addQueryParameter("gsrsort", "incoming_links_desc")
-                .addQueryParameter("gsrlimit", "100")
-                .addQueryParameter("prop", "coordinates")
-                .addQueryParameter("coprop", "type")
-                .addQueryParameter("colimit", "max")
-                .addQueryParameter("format", "json")
-                .build().toString(),
-        )
-        return ranked(wiki, body)
+    private suspend fun renowned(wiki: VoiceLanguage, position: Coordinates): Pair<List<Hit>, String?> = coroutineScope {
+        // De cincuenta en cincuenta, que es hasta donde da las descripciones de una vez.
+        val parts = (0 until FAMOUS_POOL step MAX_IDS).map { offset ->
+            async {
+                runCatching {
+                    ranked(
+                        wiki,
+                        get(
+                            api(wiki).newBuilder()
+                                .addQueryParameter("action", "query")
+                                .addQueryParameter("generator", "search")
+                                .addQueryParameter("gsrsearch", "nearcoord:${FAMOUS_KM}km,${position.latitude},${position.longitude}")
+                                .addQueryParameter("gsrsort", "relevance")
+                                .addQueryParameter("gsrqiprofile", "popular_inclinks_pv")
+                                .addQueryParameter("gsrlimit", MAX_IDS.toString())
+                                .addQueryParameter("gsroffset", offset.toString())
+                                .addQueryParameter("prop", "coordinates|description")
+                                .addQueryParameter("coprop", "type")
+                                .addQueryParameter("colimit", "max")
+                                .addQueryParameter("format", "json")
+                                .build().toString(),
+                        ),
+                    )
+                }
+            }
+        }.awaitAll()
+        // Con la primera falla todo; las demás solo suman.
+        parts.first().getOrThrow()
+        val good = parts.mapNotNull { it.getOrNull() }
+        good.flatMap { it.first } to good.firstNotNullOfOrNull { it.second }
     }
 
     /** Los sitios de la respuesta, del más enlazado al menos, y la ciudad. */
@@ -201,16 +225,20 @@ class WikipediaPlaces(
             .sortedBy { it["index"]?.jsonPrimitive?.content?.toIntOrNull() ?: Int.MAX_VALUE }
         fun typeOf(page: JsonObject) = page["coordinates"]?.jsonArray?.firstOrNull()?.jsonObject?.get("type")?.jsonPrimitive?.content
         val city = all.firstOrNull { typeOf(it) in CITY_TYPES }?.get("title")?.jsonPrimitive?.content
-        val hits = all.mapIndexedNotNull { rank, page ->
-            val title = page["title"]?.jsonPrimitive?.content ?: return@mapIndexedNotNull null
-            val at = page["coordinates"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@mapIndexedNotNull null
-            if (typeOf(page) !in PLACE_TYPES || !isStop(title)) return@mapIndexedNotNull null
+        val hits = all.mapNotNull { page ->
+            val title = page["title"]?.jsonPrimitive?.content ?: return@mapNotNull null
+            val at = page["coordinates"]?.jsonArray?.firstOrNull()?.jsonObject ?: return@mapNotNull null
+            if (typeOf(page) in NEVER_TYPES || !isStop(title)) return@mapNotNull null
+            val description = page["description"]?.jsonPrimitive?.content
+            val verdict = Visitable.of(title, description)
+            if (verdict == Visitable.Verdict.NO) return@mapNotNull null
             Hit(
                 wiki = wiki,
                 pageId = page["pageid"]!!.jsonPrimitive.content,
                 title = title,
                 position = Coordinates(at["lat"]!!.jsonPrimitive.content.toDouble(), at["lon"]!!.jsonPrimitive.content.toDouble()),
-                distance = rank.toDouble(),
+                distance = (page["index"]?.jsonPrimitive?.content?.toDoubleOrNull() ?: Double.MAX_VALUE) + if (Visitable.minor(title, description)) MINOR_PENALTY else 0,
+                sure = verdict == Visitable.Verdict.YES,
             )
         }
         return hits to city
@@ -316,10 +344,15 @@ class WikipediaPlaces(
         const val RADIUS_M = 10_000
         const val LIMIT = 20
         /** Lo más conocido: más sitios y sin salir de la ciudad. */
-        const val FAMOUS_LIMIT = 40
+        const val FAMOUS_LIMIT = 60
         const val FAMOUS_KM = 8
         val CITY_TYPES = setOf("city", "adm3rd")
-        val BUSINESS = Regex("\\b(empresa|compañía|casa de moda|marca|company|fashion house|brand|azienda|casa di moda|marchio)\\b", RegexOption.IGNORE_CASE)
+        /** Entre cuántos de los más conocidos se busca: en una capital, la mitad no se visita. */
+        const val FAMOUS_POOL = 100
+        /** Puestos que baja un teatro, una biblioteca o una obra de museo: [Visitable.minor]. */
+        const val MINOR_PENALTY = 20
+        /** Ciudades, barrios, universidades, sucesos, estaciones: con artículo, pero no una parada. */
+        val NEVER_TYPES = setOf("city", "country", "state", "adm1st", "adm2nd", "adm3rd", "edu", "event", "railwaystation", "airport")
         /** Páginas o elementos por petición, lo que admite la API. */
         const val MAX_IDS = 50
         /** Introducciones por petición: la API no da más de 20 de una vez. */
@@ -331,7 +364,8 @@ class WikipediaPlaces(
         val PLACE_TYPES = setOf("landmark", "mountain", "forrest", "forest", "isle", "waterbody", "glacier", "river")
         /** Con artículo y coordenadas, pero no un sitio al que llevar a nadie. */
         val NOT_A_STOP = listOf(
-            "Hotel", "Estadio", "Coliseo", "Aeropuerto", "Universidad", "Colegio", "Hospital", "Centro comercial", "Stadium", "Airport", "University", "Hospital", "Mall",
+            // «Coliseo Tal», el pabellón deportivo; «Coliseo» a secas es el de Roma.
+            "Hotel", "Estadio", "Coliseo ", "Aeropuerto", "Universidad", "Colegio", "Hospital", "Centro comercial", "Stadium", "Airport", "University", "Hospital", "Mall",
             // Pasó en un sitio, pero no es un sitio: la batalla tiene coordenadas.
             "Batalla", "Battle", "Battaglia", "Asedio", "Siege", "Assedio",
             // Y los eventos: en Cancún salían conferencias y torneos.

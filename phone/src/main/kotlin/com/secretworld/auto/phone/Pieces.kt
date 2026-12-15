@@ -1,9 +1,7 @@
 package com.secretworld.auto.phone
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.text.format.DateFormat
-import android.text.format.DateUtils
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -135,13 +133,16 @@ internal fun IconTile(@DrawableRes icon: Int, modifier: Modifier) {
 internal fun summary(plan: ItineraryProposal): String =
     pluralStringResource(CarR.plurals.car_stops, plan.stops.size, plan.stops.size) + " · " + shortDuration(plan.minutes)
 
-/** La ciudad del viaje, sobre el nombre de la primera parada. */
+/** La ciudad del viaje: la de la mayoría de sus paradas. */
+internal fun cityOf(plan: ItineraryProposal): String? =
+    // Del coche llega «Barrio (Ciudad)»: aquí, la ciudad.
+    plan.stops.mapNotNull { it.city }.map { it.substringAfter('(').substringBefore(')').trim() }
+        .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+
+/** Sobre el nombre de la primera parada. */
 @Composable
 internal fun CityName(plan: ItineraryProposal) {
-    // Del coche llega «Barrio (Ciudad)»: aquí, la ciudad.
-    val city = plan.stops.mapNotNull { it.city }.map { it.substringAfter('(').substringBefore(')').trim() }
-        .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key ?: return
-    Text(city, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(cityOf(plan) ?: return, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** La hora, como la enseña el teléfono: con 12 o con 24 horas. */
@@ -156,9 +157,6 @@ internal fun clock(minute: Int): String {
         DateFormat.getTimeFormat(context).format(time.time)
     }
 }
-
-internal fun savedOn(context: Context, at: Long): String =
-    DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)
 
 internal const val STAGE_PHOTO_PX = 1600
 

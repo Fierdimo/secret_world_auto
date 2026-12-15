@@ -39,10 +39,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -159,11 +162,14 @@ internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onBack: (
 private fun Where(model: PlanModel) {
     val form = model.form
     val focus = LocalFocusManager.current
+    val field = remember { FocusRequester() }
+    // Sin ciudad elegida, se viene a escribirla.
+    LaunchedEffect(Unit) { if (model.form.query.isEmpty()) field.requestFocus() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = form.query,
             onValueChange = model::type,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().focusRequester(field),
             label = { Text(stringResource(R.string.new_city)) },
             leadingIcon = { Icon(painterResource(R.drawable.ic_place), contentDescription = null) },
             trailingIcon = if (form.city == null) null else ({ Icon(painterResource(R.drawable.ic_done), contentDescription = null, tint = Gold) }),

@@ -70,6 +70,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         SecretWorldApi.create(DeviceIdentity.of(context)),
         wikipedia = WikipediaPlaces(),
         cache = PlaceCache(context.filesDir),
+        ownLanguageOnly = true,
     )
     val narration = NarrationController(context, catalogue, scope, language, speaker = AndroidTtsSpeaker(context))
 
