@@ -45,6 +45,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.secretworld.auto.domain.ItineraryProposal
 import com.secretworld.auto.domain.Place
+import com.secretworld.auto.domain.SavedItinerary
 import com.secretworld.auto.feature.car.distanceText
 import com.secretworld.auto.feature.car.shortDuration
 import java.text.Normalizer
@@ -196,7 +198,7 @@ internal fun AddSheet(model: PlanModel, plan: ItineraryProposal, onToggle: (Plac
                 when {
                     shown.isNotEmpty() -> LazyColumn(Modifier.fillMaxWidth().padding(top = 8.dp)) {
                         items(shown, key = { it.id }) { place ->
-                            Candidate(place, distanceText(center.distanceTo(place.position)), place.id in chosen) { onToggle(place) }
+                            Candidate(place, place.name, listOfNotNull(distanceText(center.distanceTo(place.position)), place.address).joinToString(" · "), place.id in chosen) { onToggle(place) }
                         }
                     }
                     known == null -> CircularProgressIndicator(Modifier.padding(48.dp))
@@ -210,8 +212,88 @@ internal fun AddSheet(model: PlanModel, plan: ItineraryProposal, onToggle: (Plac
     }
 }
 
+/**
+ * En qué itinerario va un sitio del mapa: uno nuevo o los guardados, primero los
+ * de por ahí. Tocar uno lo añade, y otra vez lo quita; sin salir del mapa.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Candidate(place: Place, away: String, added: Boolean, onToggle: () -> Unit) {
+internal fun TripsSheet(place: Place, trips: List<SavedItinerary>, covers: Map<String, Place>, model: PlanModel, onOpen: (String) -> Unit, onDismiss: () -> Unit) {
+    // Cambiar uno lo sube en los guardados; aquí el orden se queda, para que no se mueva bajo el dedo.
+    val order = rememberSaveable {
+        val (near, far) = trips.partition { trip -> trip.proposal.stops.any { it.position.distanceTo(place.position) < SAME_TRIP_M } }
+        ArrayList((near + far).map { it.id })
+    }
+    var fresh by rememberSaveable { mutableStateOf<String?>(null) }
+    var touched by rememberSaveable { mutableStateOf<String?>(null) }
+    val shown = trips.sortedBy { trip -> order.indexOf(trip.id) }
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp)) {
+                Text(stringResource(R.string.near_add), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+                Text(place.name.trim(), style = MaterialTheme.typography.titleSmall, color = Gold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                // Con el recién creado a la vista, otro sería el mismo repetido.
+                if (fresh == null) item(key = "nuevo") {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button) {
+                                fresh = model.startWith(place)
+                                touched = fresh
+                            }
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconTile(R.drawable.ic_route, Modifier.size(60.dp).clip(CircleShape))
+                        Text(stringResource(R.string.new_title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                        Plus()
+                    }
+                }
+                items(shown, key = { it.id }) { trip ->
+                    val stops = trip.proposal.stops
+                    val added = stops.any { it.id == place.id }
+                    Candidate(
+                        covers[trip.id] ?: stops.first(),
+                        stops.first().name,
+                        listOfNotNull(cityOf(trip.proposal), stopCount(trip.proposal)).joinToString(" · "),
+                        added,
+                    ) {
+                        // Deshacer el que se acaba de crear es no crearlo.
+                        if (added && stops.size == 1 && trip.id == fresh) {
+                            model.store.delete(trip.id)
+                            fresh = null
+                            touched = null
+                        } else {
+                            model.toggle(trip.id, place)
+                            touched = trip.id
+                        }
+                    }
+                }
+            }
+            Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                touched?.takeIf { id -> trips.any { it.id == id } }?.let { id ->
+                    OutlinedButton({ onOpen(id) }, Modifier.weight(1f).heightIn(min = 50.dp)) {
+                        Text(stringResource(R.string.near_open_trip), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                    }
+                }
+                Button(onDismiss, Modifier.weight(1f).heightIn(min = 50.dp)) {
+                    Text(stringResource(R.string.edit_done), style = MaterialTheme.typography.titleMedium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Plus() = Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape), Alignment.Center) {
+    Text("+", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge, color = Gold)
+}
+
+@Composable
+private fun Candidate(place: Place, title: String, detail: String, added: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -222,9 +304,9 @@ private fun Candidate(place: Place, away: String, added: Boolean, onToggle: () -
     ) {
         Photo(place, ROW_PHOTO_PX, Modifier.size(60.dp).clip(CircleShape))
         Column(Modifier.weight(1f)) {
-            Text(place.name.trim(), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title.trim(), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(away, place.address).joinToString(" · "),
+                detail,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -234,9 +316,7 @@ private fun Candidate(place: Place, away: String, added: Boolean, onToggle: () -
         if (added) {
             Icon(painterResource(R.drawable.ic_done), contentDescription = null, Modifier.size(36.dp), tint = Gold)
         } else {
-            Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape), Alignment.Center) {
-                Text("+", style = MaterialTheme.typography.titleLarge, color = Gold)
-            }
+            Plus()
         }
     }
 }
@@ -249,3 +329,5 @@ private const val STEP = 15
 private const val MAX_STAY = 240
 private const val MAX_SHOWN = 300
 private const val SAME_PLACE_M = 60.0
+/** Hasta aquí, un sitio cabe en el mismo viaje. */
+private const val SAME_TRIP_M = 50_000.0

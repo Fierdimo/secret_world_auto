@@ -173,7 +173,7 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit) {
                 SEARCH -> SearchPage(model, explore, back)
                 MAP -> {
                     LaunchedEffect(Unit) { model.resumeExploring() }
-                    ExploreMap(model, onCreate = create, onBack = back)
+                    ExploreMap(model, trips, covers, onCreate = create, onOpen = open, onBack = back)
                 }
                 TRIPS -> TripsPage(
                     trips, covers, tripsScroll,

@@ -81,6 +81,8 @@
     <string name="near_none">No hay lugares por aquí.</string>
     <string name="near_reach">Distancia máxima</string>
     <string name="near_from_center">%s del centro</string>
+    <string name="near_add">Añadir a un itinerario</string>
+    <string name="near_open_trip">Ver itinerario</string>
     <string name="near_directions">Cómo llegar</string>
     <string name="place_wikipedia">Texto de Wikipedia · CC BY-SA</string>
     <string name="city_london">Londres</string>

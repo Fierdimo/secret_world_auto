@@ -231,6 +231,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     var around by mutableStateOf<Around>(Around.Looking)
         private set
     private var sensing: Job? = null
+    /** El sitio elegido en el mapa: al volver de un itinerario, sigue en él. */
+    var chosen by mutableStateOf<String?>(null)
 
     private val prefs = app.getSharedPreferences("map", Application.MODE_PRIVATE)
     /** Hasta qué distancia se mira en el mapa, en kilómetros. */
@@ -254,6 +256,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         // Volver al mapa poco después lo encuentra como estaba.
         (around as? Around.Found)?.let { if (city == exploring && System.currentTimeMillis() - it.at < FRESH_MS) return }
         exploring = city
+        chosen = null
         sensing?.cancel()
         around = Around.Looking
         sensing = viewModelScope.launch {
@@ -362,7 +365,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ cambiarlo
 
-    private var feeding: Job? = null
+    /** Buscando dónde comer, uno por itinerario: cambiar otro no lo corta. */
+    private val feeding = HashMap<String, Job>()
 
     private fun current(id: String): ItineraryProposal? =
         if (id == DRAFT) draft?.proposal else store.planned().firstOrNull { it.id == id }?.proposal
@@ -377,13 +381,42 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         val after = ItineraryDesigner.startingAt(change(before), before.startMinute)
         if (after == before) return
         write(id, after)
-        feeding?.cancel()
+        feeding.remove(id)?.cancel()
         if (after.mealAfter == null || after.meal != null) return
-        feeding = viewModelScope.launch {
+        feeding[id] = viewModelScope.launch {
             val fed = meals.complete(after)
             // Si mientras tanto se cambió otra cosa, esa edición ya busca por su cuenta.
             if (fed != after && current(id) == after) write(id, ItineraryDesigner.startingAt(fed, after.startMinute))
         }
+    }
+
+    /** Uno nuevo que empieza en un sitio del mapa, ya guardado: se sigue mirando y se le añaden más. */
+    fun startWith(place: Place): String {
+        val stop = named(place)
+        val id = store.newId()
+        store.save(id, ItineraryDesigner.startedWith(stop, stop.position, Form().start), Form().start)
+        return id
+    }
+
+    /** Un sitio del mapa en un itinerario guardado, donde menos rodeo dé; si ya estaba, se quita. */
+    fun toggle(id: String, place: Place) = edit(id) { plan ->
+        val there = plan.stops.firstOrNull { it.id == place.id }
+        when {
+            there == null -> {
+                val stop = named(place)
+                // La primera sigue siéndolo: es la que le da nombre.
+                ItineraryDesigner.added(plan, stop).let { if (it.stops.first().id == stop.id) ItineraryDesigner.moved(it, stop, 1) else it }
+            }
+            // Sin paradas no se puede quedar: para eso está borrarlo.
+            plan.stops.size > 1 -> ItineraryDesigner.without(plan, there)
+            else -> plan
+        }
+    }
+
+    /** En la ciudad que se mira, con el nombre con que se eligió: de lo de Londres se dice también «Chelsea». */
+    private fun named(place: Place): Place {
+        val city = exploring?.takeIf { it.detail != null && it.position.distanceTo(place.position) < CITY_KM * 1_000 }
+        return if (city == null) place else place.copy(city = city.name)
     }
 
     fun start(id: String, minute: Int) {

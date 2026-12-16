@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -79,6 +80,7 @@ import androidx.core.net.toUri
 import com.secretworld.auto.core.data.City
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.Place
+import com.secretworld.auto.domain.SavedItinerary
 import com.secretworld.auto.feature.car.distanceText
 import kotlin.math.abs
 import kotlin.math.min
@@ -89,17 +91,25 @@ import kotlinx.coroutines.launch
  * Lo que hay cerca, o en una ciudad, en el mapa: se llega viendo toda la
  * distancia elegida, cada lugar con su foto en un círculo, como en el coche, y
  * juntos los que se taparían. Abajo, sus fichas, de la más cercana a la más
- * lejana. Tocar una foto trae su ficha; un grupo, lo acerca.
+ * lejana. Tocar una foto trae su ficha; un grupo, lo acerca. Cada ficha se puede
+ * añadir a un itinerario.
  */
 @Composable
-internal fun ExploreMap(model: PlanModel, onCreate: (City) -> Unit, onBack: () -> Unit) {
+internal fun ExploreMap(
+    model: PlanModel,
+    trips: List<SavedItinerary>,
+    covers: Map<String, Place>,
+    onCreate: (City) -> Unit,
+    onOpen: (String) -> Unit,
+    onBack: () -> Unit,
+) {
     BackHandler(onBack = onBack)
     val now = model.around
     val city = model.exploring
     val here = stringResource(R.string.new_here)
     var measuring by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Night)) {
-        if (now is PlanModel.Around.Found) Found(now) else Waiting(now) { model.explore(city) }
+        if (now is PlanModel.Around.Found) Found(now, model, trips, covers, onOpen) else Waiting(now) { model.explore(city) }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -212,16 +222,17 @@ private fun Waiting(now: PlanModel.Around, retry: () -> Unit) {
 }
 
 @Composable
-private fun Found(found: PlanModel.Around.Found) {
+private fun Found(found: PlanModel.Around.Found, model: PlanModel, trips: List<SavedItinerary>, covers: Map<String, Place>, onOpen: (String) -> Unit) {
     val places = found.places
     // Al llegar más sitios cambian los puestos: si ya ha elegido uno, sigue en él; si no, en el más cercano.
-    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
-    val pager = remember(places) { PagerState(places.indexOfFirst { it.id == chosen }.coerceAtLeast(0)) { places.size } }
+    val pager = remember(places) { PagerState(places.indexOfFirst { it.id == model.chosen }.coerceAtLeast(0)) { places.size } }
     LaunchedEffect(pager) {
-        snapshotFlow { pager.targetPage }.drop(1).collect { chosen = places.getOrNull(it)?.id }
+        snapshotFlow { pager.targetPage }.drop(1).collect { model.chosen = places.getOrNull(it)?.id }
     }
     val scope = rememberCoroutineScope()
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    var adding by rememberSaveable { mutableStateOf<String?>(null) }
+    val planned = remember(trips) { trips.flatMapTo(HashSet()) { trip -> trip.proposal.stops.map { it.id } } }
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER + 40.dp
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + CARD_HEIGHT + 24.dp
@@ -240,11 +251,59 @@ private fun Found(found: PlanModel.Around.Found) {
             HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 20.dp), pageSpacing = 12.dp, key = { places[it].id }) { page ->
                 val place = places[page]
                 val away = distanceText(found.center.distanceTo(place.position))
-                PlaceCard(place, if (found.here) away else stringResource(R.string.near_from_center, away)) { opened = place.id }
+                Box {
+                    PlaceCard(place, if (found.here) away else stringResource(R.string.near_from_center, away)) { opened = place.id }
+                    AddBadge(place.id in planned, Modifier.align(Alignment.BottomStart).padding(start = CARD_PICTURE - 34.dp)) { adding = place.id }
+                }
             }
         }
     }
-    places.firstOrNull { it.id == opened }?.let { PlaceSheet(it, me) { opened = null } }
+    places.firstOrNull { it.id == opened }?.let { place ->
+        PlaceSheet(place, me, onAdd = {
+            opened = null
+            adding = place.id
+        }) { opened = null }
+    }
+    places.firstOrNull { it.id == adding }?.let { place ->
+        TripsSheet(
+            place, trips, covers, model,
+            onOpen = {
+                adding = null
+                model.chosen = place.id
+                onOpen(it)
+            },
+            onDismiss = { adding = null },
+        )
+    }
+}
+
+/** En la esquina de la foto: añadirlo a un itinerario, o que ya va en alguno. */
+@Composable
+private fun AddBadge(added: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val label = stringResource(R.string.near_add)
+    Box(
+        modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+                onClick {
+                    onClick()
+                    true
+                }
+            },
+        Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(CircleShape).background(if (added) Night else Gold).border(2.dp, if (added) Gold else Night, CircleShape),
+            Alignment.Center,
+        ) {
+            if (added) Icon(painterResource(R.drawable.ic_done), contentDescription = null, Modifier.size(36.dp), tint = Gold)
+            else Text("+", style = MaterialTheme.typography.titleLarge, color = Night)
+        }
+    }
 }
 
 /** Hasta una ficha. De lejos, directamente: no se pasan veinte por delante. */
@@ -283,7 +342,7 @@ internal fun PlaceCard(place: Place, fact: String?, color: Color = Gold, food: B
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun PlaceSheet(place: Place, me: Coordinates?, onDismiss: () -> Unit) {
+internal fun PlaceSheet(place: Place, me: Coordinates?, onAdd: (() -> Unit)? = null, onDismiss: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -297,8 +356,13 @@ internal fun PlaceSheet(place: Place, me: Coordinates?, onDismiss: () -> Unit) {
             }
             place.summary?.takeIf { it.isNotBlank() }?.let { Text(it.trim(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             WikipediaCredit(place)
-            Button({ directions(context, place) }, Modifier.widthIn(max = MAX_WIDTH).fillMaxWidth().heightIn(min = 50.dp)) {
-                Text(stringResource(R.string.near_directions), style = MaterialTheme.typography.titleMedium)
+            val wide = Modifier.widthIn(max = MAX_WIDTH).fillMaxWidth().heightIn(min = 50.dp)
+            val go = @Composable { Text(stringResource(R.string.near_directions), style = MaterialTheme.typography.titleMedium) }
+            if (onAdd == null) {
+                Button({ directions(context, place) }, wide) { go() }
+            } else {
+                Button(onAdd, wide) { Text(stringResource(R.string.near_add), style = MaterialTheme.typography.titleMedium) }
+                OutlinedButton({ directions(context, place) }, wide) { go() }
             }
         }
     }
@@ -316,5 +380,7 @@ private fun directions(context: Context, place: Place) {
 }
 
 internal val CARD_HEIGHT = 148.dp
+/** Hasta dónde llega la foto en la ficha: su margen y su ancho. */
+private val CARD_PICTURE = 10.dp + (CARD_HEIGHT - 20.dp) * 0.86f
 private val CARD_SHAPE = RoundedCornerShape(18.dp)
 private const val CARD_PX = 512
