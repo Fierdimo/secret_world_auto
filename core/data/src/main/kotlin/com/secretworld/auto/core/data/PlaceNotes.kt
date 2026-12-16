@@ -9,9 +9,9 @@ class PlaceNotes(context: Context) {
     private val prefs = context.getSharedPreferences("place_notes", Context.MODE_PRIVATE)
 
     /** El dato curioso; vacío si se leyó y no salió ninguno que valga, `null` si no se ha leído. */
-    fun fact(id: String, language: VoiceLanguage): String? = prefs.getString("fact.${language.code}.$id", null)
+    fun fact(id: String, language: VoiceLanguage): String? = prefs.getString("short.${language.code}.$id", null)
 
-    fun fact(id: String, language: VoiceLanguage, text: String) = prefs.edit().putString("fact.${language.code}.$id", text).apply()
+    fun fact(id: String, language: VoiceLanguage, text: String) = prefs.edit().putString("short.${language.code}.$id", text).apply()
 
     /** Si no es para niños; `null` si no se ha leído. */
     fun unfit(id: String): Boolean? = if (prefs.contains(UNFIT + id)) prefs.getBoolean(UNFIT + id, false) else null

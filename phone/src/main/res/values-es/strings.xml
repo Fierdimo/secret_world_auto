@@ -113,6 +113,13 @@
     <string name="new_propose">Proponer recorridos</string>
     <string name="new_by_hand">Elegir yo las paradas</string>
     <string name="new_planning">Buscando secretos en %1$s</string>
+    <string name="new_planning_here">Buscando secretos cerca de ti</string>
+    <string name="new_gathering">Reuniendo sus historias</string>
+    <plurals name="new_found">
+        <item quantity="one">%d lugar encontrado</item>
+        <item quantity="many">%d lugares encontrados</item>
+        <item quantity="other">%d lugares encontrados</item>
+    </plurals>
     <string name="new_nothing">No hay lugares para este itinerario.</string>
     <string name="new_offline">Sin conexión. Prueba otra vez cuando tengas señal.</string>
     <string name="new_no_location">No se ha podido saber dónde estás.</string>

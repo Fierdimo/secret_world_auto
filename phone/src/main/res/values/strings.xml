@@ -114,6 +114,12 @@
     <string name="new_propose">Suggest routes</string>
     <string name="new_by_hand">Choose the stops myself</string>
     <string name="new_planning">Looking for secrets in %1$s</string>
+    <string name="new_planning_here">Looking for secrets near you</string>
+    <string name="new_gathering">Gathering their stories</string>
+    <plurals name="new_found">
+        <item quantity="one">%d place found</item>
+        <item quantity="other">%d places found</item>
+    </plurals>
     <string name="new_nothing">No places found for this itinerary.</string>
     <string name="new_offline">No connection. Try again when you have signal.</string>
     <string name="new_no_location">Couldn\'t get your location.</string>

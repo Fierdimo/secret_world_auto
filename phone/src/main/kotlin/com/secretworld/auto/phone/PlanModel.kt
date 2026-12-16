@@ -344,15 +344,24 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         private set
     private val proposals = Proposals(app)
 
+    /** Cómo va la búsqueda. @param places los encontrados hasta ahora. @param photo uno de los más conocidos. */
+    class Search(val places: Int = 0, val photo: Place? = null)
+
+    var search by mutableStateOf(Search())
+        private set
+
     /** Varios recorridos distintos con lo pedido, que no se hayan propuesto antes. */
     fun suggest() {
         val city = form.city ?: return
         status = Status.PLANNING
+        search = Search()
         planning?.cancel()
         // Con quién viaja y si anda poco no cambia de una ciudad a otra: la próxima vez ya está puesto.
         profiles.update { it.copy(company = form.company, easy = form.easy) }
         planning = viewModelScope.launch {
+            val started = SystemClock.elapsedRealtime()
             val (found, made) = make(city)
+            delay(SEARCHING_MS - (SystemClock.elapsedRealtime() - started))
             exhausted = false
             if (made.isNotEmpty()) options = Options((options?.round ?: 0) + 1, made)
             status = when {
@@ -395,7 +404,13 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     private suspend fun make(city: City): Pair<Int, List<Option>> {
         val wanted = form
         // Sin salir de la ciudad.
-        val found = runCatching { catalogue.nearby(city.position, CITY_KM, language) }.getOrNull()
+        fun seen(found: CatalogueRepository.Result) {
+            val places = stopsOf(found, city.position)
+            val famous = found.ranking.asSequence().mapNotNull { id -> places.firstOrNull { it.id == id && it.imageUrl != null } }.firstOrNull()
+            search = Search(places.size, search.photo ?: famous)
+        }
+        val found = runCatching { catalogue.nearby(city.position, CITY_KM, language, ::seen) }.getOrNull()
+        found?.let(::seen)
         // La ciudad se llama como la eligió: de lo que hay en Londres se dice también «Chelsea» o «Reino Unido».
         val places = stopsOf(found, city.position).map { if (city.detail != null) it.copy(city = city.name) else it }
         val request = ItineraryRequest(
@@ -608,6 +623,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         /** Con menos sitios no hay recorrido que hacer. */
         private const val A_FEW = 3
         private const val RENEWING_MS = 800L
+        /** Lo mínimo que se ve la búsqueda: menos es un parpadeo. */
+        private const val SEARCHING_MS = 1_200L
         private const val TYPING_MS = 350L
         private const val LOCATE_MS = 8_000L
         private const val FRESH_MS = 10 * 60_000L

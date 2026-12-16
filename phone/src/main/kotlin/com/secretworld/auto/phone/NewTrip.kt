@@ -1,17 +1,22 @@
 package com.secretworld.auto.phone
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,8 +24,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -41,16 +47,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -62,11 +73,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.secretworld.auto.domain.Company
 import com.secretworld.auto.domain.Interest
+import com.secretworld.auto.domain.Place
+import com.secretworld.auto.domain.VoiceLanguage
+import com.secretworld.auto.feature.car.CarPhotos
 import com.secretworld.auto.feature.car.R as CarR
+import java.util.Locale
 
 /**
  * Un viaje nuevo: a dónde, cuánto tiempo y qué apetece. Lo propone Secret World
@@ -74,12 +88,12 @@ import com.secretworld.auto.feature.car.R as CarR
  * se puede cambiar antes de guardarlo.
  */
 @Composable
-internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onOptions: () -> Unit, onBack: () -> Unit) {
+internal fun NewTrip(model: PlanModel, onDraft: () -> Unit, onOptions: () -> Unit, onBack: () -> Unit) {
     LaunchedEffect(model.draft) { if (model.draft != null) onDraft() }
     LaunchedEffect(model.status) { if (model.status == PlanModel.Status.READY) onOptions() }
     if (model.status == PlanModel.Status.PLANNING || model.status == PlanModel.Status.READY) {
         BackHandler { model.cancel() }
-        Planning(model.form.city?.name.orEmpty(), stage)
+        Planning(model)
         return
     }
     val form = model.form
@@ -265,20 +279,62 @@ internal fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** Mientras se arma: la cerradura con luz dentro y el radar buscando. */
+/** Mientras se busca: la cerradura en medio, con la ciudad detrás, y debajo cómo va. */
 @Composable
-private fun Planning(city: String, stage: Dp) {
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER
-    Column(Modifier.fillMaxSize()) {
-        Keyhole({ PEEKING }, top, Modifier.fillMaxWidth().height(stage)) { Glow() }
-        Text(
-            stringResource(R.string.new_planning, city),
-            Modifier.fillMaxWidth().padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-        )
+private fun Planning(model: PlanModel) {
+    val city = model.form.city
+    val search = model.search
+    val done = model.status == PlanModel.Status.READY
+    // Cuánto falta no se sabe. Avanza cada vez más despacio hacia el final de cada paso, y solo lo pasa al cumplirse.
+    val progress = remember { Animatable(0f) }
+    val step = if (done) 1f else if (search.places > 0) 0.92f else 0.55f
+    LaunchedEffect(step) { progress.animateTo(step, tween(if (done) 220 else 12_000, easing = LinearOutSlowInEasing)) }
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding(), Alignment.Center) {
+        val lock = minOf(maxHeight * 0.46f, 360.dp)
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = maxHeight * 0.04f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Keyhole({ PEEKING }, 0.dp, Modifier.fillMaxWidth().height(lock)) {
+                Glow()
+                val known = remember(city) { city?.let { c -> Destination.entries.firstOrNull { it.position.distanceTo(c.position) < NEAR_M } } }
+                if (known != null) DestinationPhoto(known, Modifier.fillMaxSize()) else search.photo?.let { FoundPhoto(it) }
+            }
+            Text(
+                if (city?.detail == null) stringResource(R.string.new_planning_here) else stringResource(R.string.new_planning, city.name),
+                Modifier.padding(start = 32.dp, end = 32.dp, top = 28.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+            )
+            LinearProgressIndicator(
+                progress = { progress.value },
+                Modifier.padding(top = 20.dp).width(240.dp).height(6.dp),
+                color = Gold,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+            Text(
+                if (search.places == 0) stringResource(R.string.new_gathering) else pluralStringResource(R.plurals.new_found, search.places, search.places),
+                Modifier.padding(start = 32.dp, end = 32.dp, top = 14.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
+}
+
+/** La foto de algo que ya se ha encontrado; hasta que llega, se ve la luz. */
+@Composable
+private fun FoundPhoto(place: Place) {
+    val context = LocalContext.current
+    val photo by produceState<Bitmap?>(null, place.id) {
+        value = CarPhotos.get(context).load(place, VoiceLanguage.fromTag(Locale.getDefault().language) ?: VoiceLanguage.ENGLISH, FOUND_PHOTO_PX)
+    }
+    val shown by animateFloatAsState(if (photo != null) 1f else 0f, tween(500), label = "encontrado")
+    photo?.let { Image(remember(it) { it.asImageBitmap() }, contentDescription = null, Modifier.fillMaxSize().graphicsLayer { alpha = shown }, contentScale = ContentScale.Crop) }
 }
 
 /** La luz que sale de la cerradura cuando aún no hay viaje detrás. */
@@ -303,3 +359,6 @@ private fun nameOf(interest: Interest): Int = when (interest) {
 }
 
 private val HOURS = listOf(2, 3, 4, 6)
+/** Una ciudad de las que llevan foto en la app, aunque se haya buscado escribiéndola. */
+private const val NEAR_M = 12_000.0
+private const val FOUND_PHOTO_PX = 900

@@ -115,8 +115,10 @@ private class Lock(private val size: Size, top: Float) {
 
 private fun DrawScope.radar(lock: Lock, sweep: Float, strength: Float) {
     val reach = lock.radius * 2.5f
-    drawRect(
+    // Un círculo, que se apaga antes de su borde: la luz no se corta donde acaba el hueco de la cerradura.
+    drawCircle(
         Brush.radialGradient(listOf(Color(0xFF3A2C14).copy(alpha = strength), Color.Transparent), center = lock.eye, radius = reach),
+        reach, lock.eye,
     )
     val line = Stroke(1.dp.toPx())
     for (ring in 1..3) {

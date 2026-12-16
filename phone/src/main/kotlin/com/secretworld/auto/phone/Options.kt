@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,16 +36,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.secretworld.auto.domain.Experience
 import com.secretworld.auto.domain.Theme
 import com.secretworld.auto.feature.car.shortDuration
@@ -126,7 +131,9 @@ private fun OptionCard(experience: Experience, title: String, fact: String?, mod
         modifier.padding(horizontal = EDGE).widthIn(max = MAX_WIDTH).fillMaxWidth(), SHADE, { if (enabled) onOpen() },
         photo = { Photo(experience.anchor, OPTION_PHOTO_PX, Modifier.fillMaxSize()) },
     ) {
-        Column(Modifier.heightIn(min = 208.dp).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        // Todas igual de altas, también cuando llega el dato: lo que no son letras, más sus seis líneas con la letra que se use.
+        val height = 104.dp + with(LocalDensity.current) { LINES.fold(0.dp) { sum, line -> sum + line.toDp() } }
+        Column(Modifier.height(height).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(
                     shortDuration(plan.minutes),
@@ -136,11 +143,11 @@ private fun OptionCard(experience: Experience, title: String, fact: String?, mod
                 )
                 RouteShape(plan.stops, Modifier.size(56.dp).background(Night.copy(alpha = 0.6f), CircleShape))
             }
-            Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Fitting(title, 2, MaterialTheme.typography.headlineMedium, MaterialTheme.colorScheme.onBackground)
                 // El dato del sitio de la foto dice más que la idea en general, cuando se sabe.
                 AnimatedContent(fact ?: stringResource(hookOf(experience.theme)), transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(140)) }, label = "dato") {
-                    Text(it, style = MaterialTheme.typography.bodyLarge, color = Gold)
+                    Fitting(it, 2, MaterialTheme.typography.bodyLarge, Gold)
                 }
                 Text(
                     plan.stops.joinToString(" · ") { it.name.trim() },
@@ -152,6 +159,15 @@ private fun OptionCard(experience: Experience, title: String, fact: String?, mod
             }
         }
     }
+}
+
+/** Un texto que cabe en sus líneas: si es largo, con la letra algo más pequeña. */
+@Composable
+private fun Fitting(text: String, lines: Int, style: TextStyle, color: Color) {
+    Text(
+        text, style = style, color = color, maxLines = lines, overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = style.fontSize),
+    )
 }
 
 /** Cada idea tiene varios títulos: la segunda vez no se llama igual. Los que nombran lo que no se sabe, o no cabe, no valen. */
@@ -191,6 +207,8 @@ private fun hookOf(theme: Theme): Int = when (theme) {
 
 /** Más oscura que la de las demás tarjetas: aquí hay tres textos sobre la foto. */
 private val SHADE = Brush.verticalGradient(0f to Night.copy(alpha = 0.1f), 0.28f to Night.copy(alpha = 0.3f), 0.55f to Night.copy(alpha = 0.78f), 1f to Night.copy(alpha = 0.96f))
+/** Dos líneas de título, dos del dato y dos de paradas. Sueltas: Android agranda menos lo que ya es grande, y sumadas no crecerían. */
+private val LINES = listOf(28.sp, 28.sp, 22.sp, 22.sp, 18.sp, 18.sp)
 private const val OPTION_PHOTO_PX = 1080
 /** Un nombre más largo no cabe en un título. */
 private const val SHORT_NAME = 24

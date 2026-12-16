@@ -184,7 +184,7 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit) {
                     onOpen = open,
                     onBack = back,
                 )
-                NEW -> NewTrip(model, stage, onDraft = { if (path.last() == NEW) swap(DRAFT) }, onOptions = { if (path.last() == NEW) open(OPTIONS) }, onBack = back)
+                NEW -> NewTrip(model, onDraft = { if (path.last() == NEW) swap(DRAFT) }, onOptions = { if (path.last() == NEW) open(OPTIONS) }, onBack = back)
                 OPTIONS -> {
                     // Android cerró la app por detrás: lo propuesto ya no está, se vuelve a pedir.
                     LaunchedEffect(Unit) { if (model.options == null && path.last() == OPTIONS) back() }

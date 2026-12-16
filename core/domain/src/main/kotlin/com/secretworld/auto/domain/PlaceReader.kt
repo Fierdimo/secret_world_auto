@@ -57,7 +57,8 @@ class PlaceReader(private val model: LanguageModel) {
         const val CHILD_CHARS = 700
         const val ENOUGH_CHARS = 80
         const val UNFIT = 7
-        val FACT_LENGTH = 25..190
+        /** Dos líneas en una tarjeta. */
+        val FACT_LENGTH = 25..105
         val ASIDE = Regex("""\([^)]*\)|\[[^\]]*]""")
         val SPACES = Regex("""\s+""")
         val NUMBER = Regex("""\d+""")
@@ -67,31 +68,31 @@ class PlaceReader(private val model: LanguageModel) {
 
         val EXAMPLES = mapOf(
             VoiceLanguage.SPANISH to Example(
-                "De la ficha de un lugar, cuenta en una sola frase de 20 palabras como mucho el dato más curioso y concreto: una leyenda, una fecha, " +
+                "De la ficha de un lugar, cuenta en una sola frase de 12 palabras como mucho el dato más curioso y concreto: una leyenda, una fecha, " +
                     "un truco, un objeto. Nombra el lugar en la frase. Solo lo que dice la ficha. Escribe en español.",
                 "Puente de Carlos",
                 "El puente de Carlos es el puente más antiguo de Praga y atraviesa el río Moldava de la Ciudad Vieja a la Ciudad Pequeña. Su construcción " +
                     "comenzó en 1357. Mide 516 metros y tiene 16 arcos. Se dice que a la argamasa se le añadieron huevos para hacerla más fuerte. " +
                     "Es uno de los lugares más visitados de la ciudad.",
-                "A la argamasa del puente de Carlos le echaron huevos, dicen, para que aguantara.",
+                "El puente de Carlos lleva huevos en la argamasa, según dicen.",
             ),
             VoiceLanguage.ENGLISH to Example(
-                "From the notes about a place, tell in a single sentence of 20 words at most the oddest, most concrete fact: a legend, a date, " +
+                "From the notes about a place, tell in a single sentence of 12 words at most the oddest, most concrete fact: a legend, a date, " +
                     "a trick, an object. Name the place in the sentence. Only what the notes say. Write in English.",
                 "Charles Bridge",
                 "Charles Bridge is the oldest bridge in Prague and crosses the Vltava from the Old Town to the Lesser Town. Its construction started in " +
                     "1357. It is 516 metres long with 16 arches. Eggs are said to have been added to the mortar to make it stronger. " +
                     "It is one of the most visited places in the city.",
-                "They say eggs were mixed into the mortar of Charles Bridge to make it hold.",
+                "Charles Bridge is said to have eggs in its mortar.",
             ),
             VoiceLanguage.ITALIAN to Example(
-                "Dalla scheda di un luogo, racconta in una sola frase di 20 parole al massimo il fatto più curioso e concreto: una leggenda, una data, " +
+                "Dalla scheda di un luogo, racconta in una sola frase di 12 parole al massimo il fatto più curioso e concreto: una leggenda, una data, " +
                     "un trucco, un oggetto. Nomina il luogo nella frase. Solo ciò che dice la scheda. Scrivi in italiano.",
                 "Ponte Carlo",
                 "Il Ponte Carlo è il ponte più antico di Praga e attraversa la Moldava dalla Città Vecchia a Malá Strana. La costruzione iniziò nel 1357. " +
                     "È lungo 516 metri e ha 16 arcate. Si dice che alla malta furono aggiunte uova per renderla più forte. " +
                     "È uno dei luoghi più visitati della città.",
-                "Si dice che nella malta del Ponte Carlo misero delle uova per farlo reggere.",
+                "Il Ponte Carlo, si dice, ha delle uova nella malta.",
             ),
         )
     }
