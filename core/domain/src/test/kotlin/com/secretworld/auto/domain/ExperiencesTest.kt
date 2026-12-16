@@ -85,4 +85,36 @@ class ExperiencesTest {
         )
         repeat(40) { seed -> ask(places, seed).forEach { assertTrue(!it.ids().containsAll(setOf("a", "b"))) } }
     }
+
+    private fun askFor(places: List<Place>, seed: Int, travellers: Travellers) = Experiences.propose(
+        places, places.filter { it.isFromWikipedia }.map { it.id }, places.filter { !it.isFromWikipedia }.map { it.id },
+        ItineraryRequest(minutes = 180), TravellerProfile(), 600, random = Random(seed), travellers = travellers,
+    )
+
+    @Test
+    fun `la primera vez empieza por lo mas famoso, y quien ya la conoce no lo recibe`() = repeat(20) { seed ->
+        val first = askFor(city(80), seed, Travellers(firstTime = true)).first()
+        assertEquals(Theme.ESSENTIAL, first.theme)
+        assertTrue(first.ids().any(setOf("wiki:Q0", "wiki:Q2", "wiki:Q4", "wiki:Q6", "wiki:Q8")::contains))
+        val again = askFor(city(80), seed, Travellers(firstTime = false))
+        assertEquals(Theme.SECRET, again.first().theme)
+        assertTrue(again.none { it.theme == Theme.ESSENTIAL })
+    }
+
+    @Test
+    fun `con ninos no sale lo que no es para ellos`() {
+        val grim = List(30) { i -> Place("g$i", "Cripta de los huesos $i", Coordinates(41.89 + i * 0.0005, 12.481), 60, emptySet(), summary = "Esqueletos y calaveras.") }
+        repeat(20) { seed -> assertTrue(askFor(city(40) + grim, seed, Travellers(Company.CHILDREN)).flatMap { it.ids() }.none { it.startsWith("g") }) }
+        assertTrue((0 until 20).any { seed -> askFor(city(40) + grim, seed, Travellers()).flatMap { it.ids() }.any { it.startsWith("g") } })
+    }
+
+    @Test
+    fun `andar poco es ir con calma y sin alejarse`() = repeat(20) { seed ->
+        val found = askFor(city(80), seed, Travellers(easy = true))
+        assertTrue(found.isNotEmpty())
+        found.forEach { e ->
+            assertEquals(Pace.RELAXED, e.proposal.request.pace)
+            assertTrue(e.proposal.stops.zipWithNext { a, b -> a.position.distanceTo(b.position) }.sum() <= 1_800)
+        }
+    }
 }

@@ -1,6 +1,7 @@
 package com.secretworld.auto.phone
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.secretworld.auto.domain.Company
 import com.secretworld.auto.domain.Interest
 import com.secretworld.auto.feature.car.R as CarR
 
@@ -105,14 +107,35 @@ internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onOptions
                 .padding(horizontal = 24.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            Question(R.string.new_where) { Where(model) }
-            Question(CarR.string.car_how_long) {
+            Column {
+                Question(stringResource(R.string.new_where)) { Where(model) }
+                AnimatedVisibility(form.city != null) {
+                    // Al borrar la ciudad, la pregunta se va como estaba.
+                    val city = remember { form.city }
+                    Column(Modifier.padding(top = 28.dp)) {
+                        Question(if (city?.detail == null) stringResource(R.string.new_first_here) else stringResource(R.string.new_first_time, city.name)) {
+                            listOf(true to R.string.new_first_yes, false to R.string.new_first_no).forEach { (first, label) ->
+                                val on = form.firstTime == first
+                                Choice(stringResource(label), on) { model.change(form.copy(firstTime = if (on) null else first)) }
+                            }
+                        }
+                    }
+                }
+            }
+            Question(stringResource(R.string.new_with)) {
+                Company.entries.forEach { company ->
+                    val on = form.company == company
+                    Choice(stringResource(nameOf(company)), on) { model.change(form.copy(company = if (on) null else company)) }
+                }
+                Choice(stringResource(R.string.new_easy), form.easy) { model.change(form.copy(easy = !form.easy)) }
+            }
+            Question(stringResource(CarR.string.car_how_long)) {
                 HOURS.forEach { hours ->
                     Choice(pluralStringResource(CarR.plurals.car_hours, hours, hours), form.hours == hours) { model.change(form.copy(hours = hours)) }
                 }
                 Choice(stringResource(CarR.string.car_all_day), form.hours == null) { model.change(form.copy(hours = null)) }
             }
-            Question(CarR.string.car_what_you_like) {
+            Question(stringResource(CarR.string.car_what_you_like)) {
                 Choice(stringResource(CarR.string.car_like_all), form.interests.isEmpty()) { model.change(form.copy(interests = emptySet())) }
                 Interest.entries.forEach { interest ->
                     val on = interest in form.interests
@@ -213,10 +236,10 @@ internal fun Where(model: PlanModel, focused: Boolean = true) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Question(title: Int, answers: @Composable () -> Unit) {
+private fun Question(title: String, answers: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            stringResource(title),
+            title,
             Modifier.semantics { heading() },
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
@@ -262,6 +285,13 @@ private fun Planning(city: String, stage: Dp) {
 @Composable
 internal fun Glow() {
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFF6CF7A), Color(0xFF8A5F1C), Night))))
+}
+
+private fun nameOf(company: Company): Int = when (company) {
+    Company.SOLO -> R.string.new_with_solo
+    Company.COUPLE -> R.string.new_with_couple
+    Company.CHILDREN -> R.string.new_with_children
+    Company.FRIENDS -> R.string.new_with_friends
 }
 
 private fun nameOf(interest: Interest): Int = when (interest) {

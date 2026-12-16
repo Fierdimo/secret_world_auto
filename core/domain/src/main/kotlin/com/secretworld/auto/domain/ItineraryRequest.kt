@@ -69,11 +69,14 @@ data class ItineraryRequest(
  * dispositivo; quien lo guarda es la app.
  *
  * @param visited lugares ya recorridos en un itinerario: no se repiten.
+ * @param company con quién viaja, la última vez que lo dijo; [easy], si anda poco.
  */
 data class TravellerProfile(
     val likes: Set<Interest> = emptySet(),
     val dislikes: Set<Interest> = emptySet(),
     val visited: Set<String> = emptySet(),
+    val company: Company? = null,
+    val easy: Boolean = false,
 ) {
     /**
      * Lo dicho al pedir se aprende: quien pide castillos dos veces no tiene que

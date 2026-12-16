@@ -30,6 +30,7 @@ import com.secretworld.auto.core.data.SavedItineraries
 import com.secretworld.auto.core.data.SecretWorldApi
 import com.secretworld.auto.core.data.TravellerProfiles
 import com.secretworld.auto.core.data.WikipediaPlaces
+import com.secretworld.auto.domain.Company
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.DayPart
 import com.secretworld.auto.domain.Experience
@@ -43,6 +44,7 @@ import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.PlaceKinds
 import com.secretworld.auto.domain.SavedItinerary
 import com.secretworld.auto.domain.TravellerProfile
+import com.secretworld.auto.domain.Travellers
 import com.secretworld.auto.domain.VoiceLanguage
 import java.util.Locale
 import kotlin.coroutines.resume
@@ -83,6 +85,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     private val meals = MealFinder(OsmPlaceSearch(areas, language))
     private val cities = CitySearch(app, language, areas)
     private val profiles = TravellerProfiles(app)
+    /** Lo que Gemma lee en las fichas, si está. */
+    val reading = Reading(app, viewModelScope, language)
 
     // ------------------------------------------------------------------ la ruta
 
@@ -107,13 +111,20 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ lo que se pide
 
-    /** @param hours cuánto tiempo hay; `null`, todo el día. */
+    /**
+     * @param hours cuánto tiempo hay; `null`, todo el día.
+     * @param firstTime si es su primera vez en [city]; `null`, no lo ha dicho.
+     * @param easy andar poco.
+     */
     data class Form(
         val query: String = "",
         val city: City? = null,
         val hours: Int? = 3,
         val interests: Set<Interest> = emptySet(),
         val start: Int = 10 * 60,
+        val company: Company? = null,
+        val firstTime: Boolean? = null,
+        val easy: Boolean = false,
     )
 
     enum class Status { IDLE, PLANNING, READY, EXHAUSTED, NOTHING, OFFLINE, NO_LOCATION }
@@ -135,7 +146,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         planning?.cancel()
         typing?.cancel()
         searching = false
-        form = Form(interests = profiles.load().likes)
+        form = profiles.load().let { Form(interests = it.likes, company = it.company, easy = it.easy) }
+        reading.prepare()
         suggestions = emptyList()
         status = Status.IDLE
         draft = null
@@ -148,7 +160,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun type(query: String) {
-        form = form.copy(query = query, city = null)
+        form = form.copy(query = query, city = null, firstTime = null)
         status = Status.IDLE
         typing?.cancel()
         searching = query.trim().length >= 3
@@ -337,6 +349,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         val city = form.city ?: return
         status = Status.PLANNING
         planning?.cancel()
+        // Con quién viaja y si anda poco no cambia de una ciudad a otra: la próxima vez ya está puesto.
+        profiles.update { it.copy(company = form.company, easy = form.easy) }
         planning = viewModelScope.launch {
             val (found, made) = make(city)
             exhausted = false
@@ -378,14 +392,16 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
             interests = wanted.interests,
         )
         val past = proposals.past()
+        val unfit = if (wanted.company == Company.CHILDREN) reading.unfit() else emptySet()
         val made = withContext(Dispatchers.Default) {
             Experiences.propose(
                 places, found?.ranking.orEmpty(), found?.editorial.orEmpty(), request,
                 // Lo que le gusta es lo marcado, no lo aprendido: aquí se ve y se puede quitar.
-                TravellerProfile(visited = profiles.load().visited), wanted.start,
+                TravellerProfile(visited = profiles.load().visited + unfit), wanted.start,
                 past = past,
                 saved = store.planned().map { trip -> trip.proposal.stops.mapTo(HashSet()) { it.id } },
                 dropped = proposals.dropped(),
+                travellers = Travellers(wanted.company, wanted.firstTime, wanted.easy),
             )
         }
         proposals.remember(made.map { e -> PastProposal(e.theme, e.proposal.stops.mapTo(HashSet()) { it.id }) })
@@ -393,6 +409,33 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         val salt = proposals.salt
         return places.size to made.map { e -> Option(e, salt + past.count { old -> old.theme == e.theme && old.stops.any(here::contains) }) }
     }
+
+    /** Con Gemma: lo que no es para niños, fuera, y el dato curioso del sitio de cada foto. */
+    suspend fun study() {
+        val shown = options ?: return
+        // De uno en uno: el primero está entero mientras se leen los demás.
+        for (option in shown.all) {
+            val (_, anchor, plan) = option.experience
+            if (form.company == Company.CHILDREN) plan.stops.forEach { if (reading.unfit(it)) leaveOut(it) }
+            if (options?.all.orEmpty().any { it.experience.anchor.id == anchor.id }) reading.learn(listOf(anchor))
+        }
+        if (options?.all?.isEmpty() == true) suggestMore()
+    }
+
+    /** Un recorrido sin esa parada; si era la suya, o se queda en nada, ya no se propone. */
+    private fun leaveOut(stop: Place) {
+        val shown = options ?: return
+        options = Options(shown.round, shown.all.mapNotNull { option ->
+            val (theme, anchor, plan) = option.experience
+            when {
+                plan.stops.none { it.id == stop.id } -> option
+                anchor.id == stop.id || plan.stops.size <= 2 -> null
+                else -> Option(Experience(theme, anchor, ItineraryDesigner.without(plan, stop)), option.turn)
+            }
+        })
+    }
+
+    override fun onCleared() = reading.close()
 
     /** El elegido, para verlo, cambiarlo o guardarlo; mientras, se busca dónde comer. */
     fun choose(option: Option, title: String) {

@@ -100,6 +100,16 @@
     <string name="new_where">¿A dónde vas?</string>
     <string name="new_city">Ciudad</string>
     <string name="new_here">Donde estoy</string>
+    <string name="new_first_here">¿Es tu primera vez aquí?</string>
+    <string name="new_first_time">¿Es tu primera vez en %1$s?</string>
+    <string name="new_first_yes">Sí</string>
+    <string name="new_first_no">Ya la conozco</string>
+    <string name="new_with">¿Con quién vas?</string>
+    <string name="new_with_solo">Por mi cuenta</string>
+    <string name="new_with_couple">En pareja</string>
+    <string name="new_with_children">Con niños</string>
+    <string name="new_with_friends">Con amigos</string>
+    <string name="new_easy">Andar poco</string>
     <string name="new_propose">Proponer recorridos</string>
     <string name="new_by_hand">Elegir yo las paradas</string>
     <string name="new_planning">Buscando secretos en %1$s</string>

@@ -1,6 +1,7 @@
 package com.secretworld.auto.core.data
 
 import android.content.Context
+import com.secretworld.auto.domain.Company
 import com.secretworld.auto.domain.Interest
 import com.secretworld.auto.domain.TravellerProfile
 
@@ -16,6 +17,8 @@ class TravellerProfiles(context: Context) {
         likes = interests(LIKES),
         dislikes = interests(DISLIKES),
         visited = prefs.getStringSet(VISITED, emptySet()).orEmpty(),
+        company = prefs.getString(COMPANY, null)?.let { name -> Company.entries.firstOrNull { it.name == name } },
+        easy = prefs.getBoolean(EASY, false),
     )
 
     fun save(profile: TravellerProfile) {
@@ -23,6 +26,8 @@ class TravellerProfiles(context: Context) {
             .putStringSet(LIKES, profile.likes.mapTo(HashSet()) { it.name })
             .putStringSet(DISLIKES, profile.dislikes.mapTo(HashSet()) { it.name })
             .putStringSet(VISITED, HashSet(profile.visited))
+            .putString(COMPANY, profile.company?.name)
+            .putBoolean(EASY, profile.easy)
             .apply()
     }
 
@@ -43,5 +48,7 @@ class TravellerProfiles(context: Context) {
         const val LIKES = "likes"
         const val DISLIKES = "dislikes"
         const val VISITED = "visited"
+        const val COMPANY = "company"
+        const val EASY = "easy"
     }
 }

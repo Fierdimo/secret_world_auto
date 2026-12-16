@@ -81,11 +81,12 @@ internal fun OptionsPage(model: PlanModel, onPick: () -> Unit, onBack: () -> Uni
             ) {
                 shown.all.forEach { option ->
                     val title = titleOf(option)
-                    OptionCard(option.experience, title) {
+                    OptionCard(option.experience, title, model.reading.fact(option.experience.anchor)) {
                         model.choose(option, title)
                         onPick()
                     }
                 }
+                shown.all.map { it.experience.anchor }.firstOrNull { it.isFromWikipedia && model.reading.fact(it) != null }?.let { WikipediaCredit(it) }
                 if (model.exhausted) {
                     Text(
                         stringResource(R.string.options_no_more),
@@ -103,10 +104,11 @@ internal fun OptionsPage(model: PlanModel, onPick: () -> Unit, onBack: () -> Uni
         }
     }
     LaunchedEffect(Unit) { model.seen() }
+    LaunchedEffect(options.round) { model.study() }
 }
 
 @Composable
-private fun OptionCard(experience: Experience, title: String, onOpen: () -> Unit) {
+private fun OptionCard(experience: Experience, title: String, fact: String?, onOpen: () -> Unit) {
     val plan = experience.proposal
     PhotoCard(
         Modifier.padding(horizontal = EDGE).widthIn(max = MAX_WIDTH).fillMaxWidth(), SHADE, onOpen,
@@ -124,7 +126,10 @@ private fun OptionCard(experience: Experience, title: String, onOpen: () -> Unit
             }
             Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-                Text(stringResource(hookOf(experience.theme)), style = MaterialTheme.typography.bodyLarge, color = Gold)
+                // El dato del sitio de la foto dice más que la idea en general, cuando se sabe.
+                AnimatedContent(fact ?: stringResource(hookOf(experience.theme)), transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(140)) }, label = "dato") {
+                    Text(it, style = MaterialTheme.typography.bodyLarge, color = Gold)
+                }
                 Text(
                     plan.stops.joinToString(" · ") { it.name.trim() },
                     style = MaterialTheme.typography.bodyMedium,

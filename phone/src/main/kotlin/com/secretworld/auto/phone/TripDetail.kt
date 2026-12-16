@@ -106,6 +106,7 @@ internal fun TripDetail(
     // Mientras se arrastra una parada, el orden es el del dedo; al soltarla se guarda.
     var moving by remember { mutableStateOf<ItineraryProposal?>(null) }
     LaunchedEffect(trip) { moving = null }
+    LaunchedEffect(trip.proposal.stops.map { it.id }.toSet()) { model.reading.learn(trip.proposal.stops) }
     val plan = moving ?: trip.proposal
     var stopOpen by rememberSaveable { mutableStateOf<String?>(null) }
     var mealOpen by rememberSaveable { mutableStateOf(false) }
@@ -202,7 +203,7 @@ internal fun TripDetail(
                 item(key = stop.id) {
                     ReorderableItem(order, key = stop.id) { dragging ->
                         StopRow(
-                            index + 1, stop, plan.arrivals[index], plan.stays[index], Trail(row, rows),
+                            index + 1, stop, model.reading.fact(stop), plan.arrivals[index], plan.stays[index], Trail(row, rows),
                             Modifier.entering(row + 1).graphicsLayer {
                                 val scale = if (dragging) 1.03f else 1f
                                 scaleX = scale
@@ -219,6 +220,11 @@ internal fun TripDetail(
                     item(key = "comida") {
                         MealRow(plan.meal?.place, plan.arrivals[index] + plan.stays[index], Trail(row + 1, rows), Modifier.entering(row + 2)) { mealOpen = true }
                     }
+                }
+            }
+            plan.stops.firstOrNull { it.isFromWikipedia && model.reading.fact(it) != null }?.let { stop ->
+                item(key = "wikipedia") {
+                    Box(Modifier.entering(rows + 1).widthIn(max = MAX_WIDTH).fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp)) { WikipediaCredit(stop) }
                 }
             }
             item(key = "añadir") {
@@ -372,7 +378,7 @@ private class Trail(val row: Int, val rows: Int) {
 
 /** Una parada: su número y su foto, cuándo se llega, cuándo se va y lo que se queda uno. */
 @Composable
-private fun StopRow(number: Int, stop: Place, arrival: Int, stay: Int, trail: Trail, modifier: Modifier, onClick: () -> Unit, handle: Modifier?) = TrailRow(
+private fun StopRow(number: Int, stop: Place, fact: String?, arrival: Int, stay: Int, trail: Trail, modifier: Modifier, onClick: () -> Unit, handle: Modifier?) = TrailRow(
     trail,
     modifier,
     onClick,
@@ -386,6 +392,7 @@ private fun StopRow(number: Int, stop: Place, arrival: Int, stay: Int, trail: Tr
     },
     title = stop.name.trim(),
     times = "${clock(arrival)} · ${shortDuration(stay)}",
+    detail = fact,
 )
 
 /** Dónde se come, en su sitio del recorrido; sin sitio elegido, solo la hora. */
@@ -459,7 +466,10 @@ private fun TrailRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
             Text(times, style = MaterialTheme.typography.titleSmall, color = color)
-            detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // El dato de una parada llega cuando Gemma la ha leído: que la fila crezca sin saltar.
+            AnimatedVisibility(detail != null) {
+                Text(detail.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         // Con TalkBack se mueve desde la ficha de la parada, que tiene botones.
         handle?.let { Icon(painterResource(R.drawable.ic_drag), contentDescription = null, it.size(44.dp).padding(10.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }

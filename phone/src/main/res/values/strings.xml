@@ -101,6 +101,16 @@
     <string name="new_where">Where are you going?</string>
     <string name="new_city">City</string>
     <string name="new_here">Where I am</string>
+    <string name="new_first_here">Is this your first time here?</string>
+    <string name="new_first_time">Is this your first time in %1$s?</string>
+    <string name="new_first_yes">Yes</string>
+    <string name="new_first_no">I already know it</string>
+    <string name="new_with">Who are you travelling with?</string>
+    <string name="new_with_solo">On my own</string>
+    <string name="new_with_couple">As a couple</string>
+    <string name="new_with_children">With children</string>
+    <string name="new_with_friends">With friends</string>
+    <string name="new_easy">Little walking</string>
     <string name="new_propose">Suggest routes</string>
     <string name="new_by_hand">Choose the stops myself</string>
     <string name="new_planning">Looking for secrets in %1$s</string>
