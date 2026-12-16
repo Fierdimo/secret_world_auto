@@ -72,9 +72,10 @@ import com.secretworld.auto.feature.car.R as CarR
  * se puede cambiar antes de guardarlo.
  */
 @Composable
-internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onBack: () -> Unit) {
+internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onOptions: () -> Unit, onBack: () -> Unit) {
     LaunchedEffect(model.draft) { if (model.draft != null) onDraft() }
-    if (model.status == PlanModel.Status.PLANNING) {
+    LaunchedEffect(model.status) { if (model.status == PlanModel.Status.READY) onOptions() }
+    if (model.status == PlanModel.Status.PLANNING || model.status == PlanModel.Status.READY) {
         BackHandler { model.cancel() }
         Planning(model.form.city?.name.orEmpty(), stage)
         return
@@ -129,6 +130,7 @@ internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onBack: (
         ) {
             val problem = when (model.status) {
                 PlanModel.Status.NOTHING -> R.string.new_nothing
+                PlanModel.Status.EXHAUSTED -> R.string.options_no_more
                 PlanModel.Status.OFFLINE -> R.string.new_offline
                 PlanModel.Status.NO_LOCATION -> R.string.new_no_location
                 else -> null
@@ -142,7 +144,7 @@ internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onBack: (
                     textAlign = TextAlign.Center,
                 )
             }
-            Button(model::propose, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = form.city != null) {
+            Button(model::suggest, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = form.city != null) {
                 Text(stringResource(R.string.new_propose), style = MaterialTheme.typography.titleMedium)
             }
             TextButton(model::byHand, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = form.city != null) {

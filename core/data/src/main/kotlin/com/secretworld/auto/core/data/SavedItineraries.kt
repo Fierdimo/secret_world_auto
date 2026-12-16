@@ -43,6 +43,7 @@ class SavedItineraries(context: Context) {
             .put("pace", (proposal.request.pace ?: Pace.NORMAL).name)
             .put("mealAfter", proposal.mealAfter ?: -1)
             .put("stays", JSONArray(proposal.stays))
+            .put("title", proposal.title)
             .put("meal", proposal.meal?.let { JSONArray(it.options.map(::placeJson)) })
             .put("stops", JSONArray(proposal.stops.map(::placeJson)))
         val (old, rest) = entries().partition { it.optString("id") == id }
@@ -93,6 +94,7 @@ class SavedItineraries(context: Context) {
                 mealAfter = json.optInt("mealAfter", -1).takeIf { it >= 0 },
                 request = ItineraryRequest(pace = pace),
                 stays = stays,
+                title = json.optString("title").takeIf { it.isNotEmpty() },
                 // Que no hubiera nada se vuelve a mirar: quizá ya lo hay.
                 meal = json.optJSONArray("meal")
                     ?.let { array -> MealPlan((0 until array.length()).map { placeOf(array.getJSONObject(it)) }) }

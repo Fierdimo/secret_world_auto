@@ -251,7 +251,7 @@ private fun TripCard(trip: SavedItinerary, cover: Place, modifier: Modifier, onO
             }
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    plan.stops.first().name.trim(),
+                    plan.name,
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground,
                     maxLines = 2,
@@ -279,7 +279,7 @@ private const val PHOTO_RATIO = 0.8f
 
 /** La forma del recorrido, con las paradas donde están de verdad: cada viaje tiene la suya. */
 @Composable
-private fun RouteShape(stops: List<Place>, modifier: Modifier) {
+internal fun RouteShape(stops: List<Place>, modifier: Modifier) {
     Canvas(modifier) {
         val squash = cos(Math.toRadians(stops.first().position.latitude)).toFloat()
         val xs = stops.map { ((it.position.longitude - stops.first().position.longitude) * squash).toFloat() }

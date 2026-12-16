@@ -86,9 +86,10 @@ private const val CITIES = "cities"
 private const val SEARCH = "search"
 private const val MAP = "map"
 private const val NEW = "new"
+private const val OPTIONS = "options"
 
 /** Las secciones y lo que se abre desde ellas: entran de lado. Un itinerario se abre con su cerradura. */
-private val PAGES = setOf(HOME, SETTINGS, CAR, TRIPS, CITIES, SEARCH, MAP, NEW)
+private val PAGES = setOf(HOME, SETTINGS, CAR, TRIPS, CITIES, SEARCH, MAP, NEW, OPTIONS)
 
 /**
  * El teléfono, ya pasada la bienvenida. La portada es la de la app de Secret
@@ -183,7 +184,12 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit) {
                     onOpen = open,
                     onBack = back,
                 )
-                NEW -> NewTrip(model, stage, onDraft = { if (path.last() == NEW) swap(DRAFT) }, onBack = back)
+                NEW -> NewTrip(model, stage, onDraft = { if (path.last() == NEW) swap(DRAFT) }, onOptions = { if (path.last() == NEW) open(OPTIONS) }, onBack = back)
+                OPTIONS -> {
+                    // Android cerró la app por detrás: lo propuesto ya no está, se vuelve a pedir.
+                    LaunchedEffect(Unit) { if (model.options == null && path.last() == OPTIONS) back() }
+                    OptionsPage(model, onPick = { if (path.last() == OPTIONS) open(DRAFT) }, onBack = back)
+                }
                 else -> {
                     val found = if (at == DRAFT) model.draft else trips.firstOrNull { it.id == at }
                     // Borrado, sigue a la vista mientras sale la pantalla.
@@ -208,7 +214,10 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit) {
                                 forward = false
                                 path = arrayListOf(HOME, TRIPS)
                             },
-                            onBack = back,
+                            onBack = {
+                                back()
+                                if (trip.id == DRAFT) model.discard()
+                            },
                         )
                     }
                 }

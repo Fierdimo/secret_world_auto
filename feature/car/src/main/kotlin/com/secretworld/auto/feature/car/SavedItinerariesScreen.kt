@@ -92,7 +92,7 @@ class SavedItinerariesScreen internal constructor(
         saved.forEachIndexed { index, item ->
             val plan = item.proposal
             val row = Row.Builder()
-                .setTitle("${index + 1}. ${plan.stops.first().name}")
+                .setTitle("${index + 1}. ${plan.name}")
                 .setImage(icon(R.drawable.ic_car_route))
                 .addText(
                     android.text.SpannableStringBuilder(carContext.resources.getQuantityString(R.plurals.car_stops, plan.stops.size, plan.stops.size))

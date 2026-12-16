@@ -240,6 +240,7 @@ object ItineraryPlanner {
  * @param startMinute a qué hora se empieza, en minutos desde medianoche.
  * @param arrivals a qué hora se llega a cada parada, en el mismo orden que [stops].
  * @param stays cuántos minutos se queda uno en cada parada: visitarla y oírla.
+ * @param title cómo se llama, si se hizo alrededor de una idea; si no, se conoce por su primera parada.
  */
 data class ItineraryProposal(
     val stops: List<Place>,
@@ -252,7 +253,11 @@ data class ItineraryProposal(
     val stays: List<Int> = emptyList(),
     /** Dónde comer, buscado cerca de la parada tras la que toca. `null`: no se ha podido buscar. */
     val meal: MealPlan? = null,
-)
+    val title: String? = null,
+) {
+    /** Con qué nombre se enseña. Vacío solo si no tiene ni título ni paradas. */
+    val name: String get() = title ?: stops.firstOrNull()?.name?.trim().orEmpty()
+}
 
 /**
  * Dónde comer en un itinerario: [options], lo que hay cerca de la parada, lo que

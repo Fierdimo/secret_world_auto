@@ -100,7 +100,7 @@
     <string name="new_where">¿A dónde vas?</string>
     <string name="new_city">Ciudad</string>
     <string name="new_here">Donde estoy</string>
-    <string name="new_propose">Proponer un recorrido</string>
+    <string name="new_propose">Proponer recorridos</string>
     <string name="new_by_hand">Elegir yo las paradas</string>
     <string name="new_planning">Buscando secretos en %1$s</string>
     <string name="new_nothing">No hay lugares para este itinerario.</string>
@@ -120,4 +120,67 @@
     <string name="edit_search">Buscar un sitio</string>
     <string name="edit_done">Listo</string>
     <string name="edit_none">No se ha encontrado nada</string>
+    <string name="options_title">Elige tu recorrido</string>
+    <string name="options_more">Ver otros recorridos</string>
+    <string name="options_no_more">No quedan recorridos nuevos aquí. Prueba con otro tiempo u otros gustos.</string>
+    <string name="hook_essential">Los lugares más famosos, en un solo recorrido.</string>
+    <string-array name="theme_essential">
+        <item formatted="false">Las estrellas de %1$s</item>
+        <item formatted="false">%1$s a lo grande</item>
+        <item formatted="false">Lo que todos recuerdan de %1$s</item>
+    </string-array>
+    <string name="hook_icon">Un gran icono y lo poco conocido que tiene al lado.</string>
+    <string-array name="theme_icon">
+        <item formatted="false">%2$s y sus secretos</item>
+        <item formatted="false">Un icono y sus vecinos</item>
+        <item formatted="false">%2$s, y lo que casi nadie ve</item>
+    </string-array>
+    <string name="hook_secret">Lugares con historia, lejos de los más famosos.</string>
+    <string-array name="theme_secret">
+        <item formatted="false">%1$s en voz baja</item>
+        <item formatted="false">Lo que %1$s no presume</item>
+        <item formatted="false">Lejos de los focos</item>
+    </string-array>
+    <string name="hook_quarter">Un solo rincón de la ciudad, a fondo.</string>
+    <string-array name="theme_quarter">
+        <item formatted="false">Todo a la vuelta de la esquina</item>
+        <item formatted="false">Un rincón de %1$s, sin prisa</item>
+        <item formatted="false">Pocos pasos, muchas historias</item>
+    </string-array>
+    <string name="hook_art">Pintores, escultores y lo que dejaron aquí.</string>
+    <string-array name="theme_art">
+        <item formatted="false">%1$s con ojos de artista</item>
+        <item formatted="false">Manos maestras</item>
+        <item formatted="false">Obras que te miran</item>
+    </string-array>
+    <string name="hook_sacred">Templos y los tesoros que guardan.</string>
+    <string-array name="theme_sacred">
+        <item formatted="false">Donde %1$s baja la voz</item>
+        <item formatted="false">Piedra, luz y silencio</item>
+        <item formatted="false">Bajo las bóvedas de %1$s</item>
+    </string-array>
+    <string name="hook_green">Jardines, fuentes y rincones para respirar.</string>
+    <string-array name="theme_green">
+        <item formatted="false">%1$s al aire libre</item>
+        <item formatted="false">Un respiro en %1$s</item>
+        <item formatted="false">Entre jardines y fuentes</item>
+    </string-array>
+    <string name="hook_power">Historias de mando, batallas e intrigas.</string>
+    <string-array name="theme_power">
+        <item formatted="false">Los que mandaron en %1$s</item>
+        <item formatted="false">Batallas, coronas y traiciones</item>
+        <item formatted="false">El precio del poder</item>
+    </string-array>
+    <string name="hook_mystery">Tumbas, leyendas y cosas difíciles de explicar.</string>
+    <string-array name="theme_mystery">
+        <item formatted="false">Lo que %1$s susurra</item>
+        <item formatted="false">Leyendas y sombras de %1$s</item>
+        <item formatted="false">Bajo la superficie</item>
+    </string-array>
+    <string name="hook_local">Cafés, mercados, talleres y lugares de cine.</string>
+    <string-array name="theme_local">
+        <item formatted="false">%1$s como la vive su gente</item>
+        <item formatted="false">Tabernas, tiendas y películas</item>
+        <item formatted="false">La vida de %1$s</item>
+    </string-array>
 </resources>

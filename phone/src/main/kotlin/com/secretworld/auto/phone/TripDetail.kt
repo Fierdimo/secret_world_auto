@@ -130,7 +130,8 @@ internal fun TripDetail(
         val target = now.stops.indexOfFirst { it.id == to.key }
         if (target >= 0) moving = ItineraryDesigner.startingAt(ItineraryDesigner.moved(now, stop, target), now.startMinute)
     }
-    val leave = { if (draft && plan.stops.isNotEmpty()) deleting = true else onBack() }
+    // Una propuesta sin tocar se puede dejar sin más: sigue entre las demás.
+    val leave = { if (draft && plan.stops.isNotEmpty() && model.touched) deleting = true else onBack() }
     BackHandler(onBack = leave)
     // Con la cerradura ya abierta, que cargar el mapa no la frene. Aquí, y no en la lista: al subirla no se pierde.
     val map = if (entered && scene.pins.isNotEmpty()) {
@@ -176,7 +177,7 @@ internal fun TripDetail(
                     ) {
                         CityName(plan)
                         Text(
-                            plan.stops.firstOrNull()?.name?.trim() ?: model.form.query,
+                            plan.name.ifEmpty { model.form.query },
                             Modifier.semantics { heading() },
                             style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.onBackground,

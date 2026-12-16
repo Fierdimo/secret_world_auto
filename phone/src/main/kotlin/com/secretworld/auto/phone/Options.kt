@@ -1,0 +1,179 @@
+package com.secretworld.auto.phone
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.secretworld.auto.domain.Experience
+import com.secretworld.auto.domain.Theme
+import com.secretworld.auto.feature.car.shortDuration
+
+/**
+ * Lo que se propone para la ciudad: varios recorridos, cada uno con su idea. El
+ * que se elige se abre por su cerradura; si ninguno convence, hay más.
+ */
+@Composable
+internal fun OptionsPage(model: PlanModel, onPick: () -> Unit, onBack: () -> Unit) {
+    val options = model.options ?: return
+    val scroll = rememberSaveable(options.round, saver = ScrollState.Saver) { ScrollState(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.statusBarsPadding().fillMaxWidth().height(HEADER).padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BackButton(onBack)
+            Text(
+                stringResource(R.string.options_title),
+                Modifier.semantics { heading() },
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+        AnimatedContent(
+            options,
+            Modifier.weight(1f),
+            transitionSpec = { (fadeIn(tween(320)) + slideInVertically(tween(320)) { it / 12 }) togetherWith fadeOut(tween(140)) },
+            contentKey = { it.round },
+            label = "recorridos",
+        ) { shown ->
+            Column(
+                Modifier.fillMaxSize().verticalScroll(if (shown.round == options.round) scroll else rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(GAP),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                shown.all.forEach { option ->
+                    val title = titleOf(option)
+                    OptionCard(option.experience, title) {
+                        model.choose(option, title)
+                        onPick()
+                    }
+                }
+                if (model.exhausted) {
+                    Text(
+                        stringResource(R.string.options_no_more),
+                        Modifier.widthIn(max = MAX_WIDTH).padding(horizontal = 24.dp, vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                } else {
+                    OutlinedButton(model::suggestMore, Modifier.padding(horizontal = EDGE).widthIn(max = MAX_WIDTH).fillMaxWidth().heightIn(min = 50.dp)) {
+                        Text(stringResource(R.string.options_more), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+        }
+    }
+    LaunchedEffect(Unit) { model.seen() }
+}
+
+@Composable
+private fun OptionCard(experience: Experience, title: String, onOpen: () -> Unit) {
+    val plan = experience.proposal
+    PhotoCard(
+        Modifier.padding(horizontal = EDGE).widthIn(max = MAX_WIDTH).fillMaxWidth(), SHADE, onOpen,
+        photo = { Photo(experience.anchor, OPTION_PHOTO_PX, Modifier.fillMaxSize()) },
+    ) {
+        Column(Modifier.heightIn(min = 208.dp).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    shortDuration(plan.minutes),
+                    Modifier.background(Night.copy(alpha = 0.72f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                RouteShape(plan.stops, Modifier.size(56.dp).background(Night.copy(alpha = 0.6f), CircleShape))
+            }
+            Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+                Text(stringResource(hookOf(experience.theme)), style = MaterialTheme.typography.bodyLarge, color = Gold)
+                Text(
+                    plan.stops.joinToString(" · ") { it.name.trim() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** Cada idea tiene varios títulos: la segunda vez no se llama igual. Los que nombran lo que no se sabe, o no cabe, no valen. */
+@Composable
+private fun titleOf(option: PlanModel.Option): String {
+    val city = cityOf(option.experience.proposal)
+    val anchor = option.experience.anchor.name.trim().takeIf { it.length <= SHORT_NAME }
+    val all = stringArrayResource(titlesOf(option.experience.theme)).filter { (city != null || "%1\$s" !in it) && (anchor != null || "%2\$s" !in it) }
+    return all[option.turn % all.size].replace("%1\$s", city.orEmpty()).replace("%2\$s", anchor.orEmpty()).replaceFirstChar { it.titlecase() }
+}
+
+private fun titlesOf(theme: Theme): Int = when (theme) {
+    Theme.ESSENTIAL -> R.array.theme_essential
+    Theme.ICON -> R.array.theme_icon
+    Theme.SECRET -> R.array.theme_secret
+    Theme.QUARTER -> R.array.theme_quarter
+    Theme.ART -> R.array.theme_art
+    Theme.SACRED -> R.array.theme_sacred
+    Theme.GREEN -> R.array.theme_green
+    Theme.POWER -> R.array.theme_power
+    Theme.MYSTERY -> R.array.theme_mystery
+    Theme.LOCAL -> R.array.theme_local
+}
+
+private fun hookOf(theme: Theme): Int = when (theme) {
+    Theme.ESSENTIAL -> R.string.hook_essential
+    Theme.ICON -> R.string.hook_icon
+    Theme.SECRET -> R.string.hook_secret
+    Theme.QUARTER -> R.string.hook_quarter
+    Theme.ART -> R.string.hook_art
+    Theme.SACRED -> R.string.hook_sacred
+    Theme.GREEN -> R.string.hook_green
+    Theme.POWER -> R.string.hook_power
+    Theme.MYSTERY -> R.string.hook_mystery
+    Theme.LOCAL -> R.string.hook_local
+}
+
+/** Más oscura que la de las demás tarjetas: aquí hay tres textos sobre la foto. */
+private val SHADE = Brush.verticalGradient(0f to Night.copy(alpha = 0.1f), 0.28f to Night.copy(alpha = 0.3f), 0.55f to Night.copy(alpha = 0.78f), 1f to Night.copy(alpha = 0.96f))
+private const val OPTION_PHOTO_PX = 1080
+/** Un nombre más largo no cabe en un título. */
+private const val SHORT_NAME = 24

@@ -257,7 +257,7 @@ internal fun TripsSheet(place: Place, trips: List<SavedItinerary>, covers: Map<S
                     val added = stops.any { it.id == place.id }
                     Candidate(
                         covers[trip.id] ?: stops.first(),
-                        stops.first().name,
+                        trip.proposal.name,
                         listOfNotNull(cityOf(trip.proposal), stopCount(trip.proposal)).joinToString(" · "),
                         added,
                     ) {

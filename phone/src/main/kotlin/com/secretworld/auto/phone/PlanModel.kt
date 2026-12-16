@@ -25,16 +25,20 @@ import com.secretworld.auto.core.data.NominatimAreas
 import com.secretworld.auto.core.data.OsmPlaceSearch
 import com.secretworld.auto.core.data.OsmRouter
 import com.secretworld.auto.core.data.PlaceCache
+import com.secretworld.auto.core.data.Proposals
 import com.secretworld.auto.core.data.SavedItineraries
 import com.secretworld.auto.core.data.SecretWorldApi
 import com.secretworld.auto.core.data.TravellerProfiles
 import com.secretworld.auto.core.data.WikipediaPlaces
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.DayPart
+import com.secretworld.auto.domain.Experience
+import com.secretworld.auto.domain.Experiences
 import com.secretworld.auto.domain.Interest
 import com.secretworld.auto.domain.ItineraryDesigner
 import com.secretworld.auto.domain.ItineraryProposal
 import com.secretworld.auto.domain.ItineraryRequest
+import com.secretworld.auto.domain.PastProposal
 import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.PlaceKinds
 import com.secretworld.auto.domain.SavedItinerary
@@ -42,6 +46,7 @@ import com.secretworld.auto.domain.TravellerProfile
 import com.secretworld.auto.domain.VoiceLanguage
 import java.util.Locale
 import kotlin.coroutines.resume
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -49,6 +54,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** El id del que se está creando, hasta que se guarda. */
@@ -110,7 +116,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         val start: Int = 10 * 60,
     )
 
-    enum class Status { IDLE, PLANNING, NOTHING, OFFLINE, NO_LOCATION }
+    enum class Status { IDLE, PLANNING, READY, EXHAUSTED, NOTHING, OFFLINE, NO_LOCATION }
 
     var form by mutableStateOf(Form())
         private set
@@ -133,6 +139,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         suggestions = emptyList()
         status = Status.IDLE
         draft = null
+        options = null
+        exhausted = false
     }
 
     fun change(next: Form) {
@@ -306,39 +314,98 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     var draft by mutableStateOf<SavedItinerary?>(null)
         private set
 
-    /** El recorrido que propone Secret World con lo pedido. */
-    fun propose() {
+    /** Si el nuevo se ha cambiado: salir sin guardarlo perdería algo. */
+    var touched by mutableStateOf(false)
+        private set
+
+    /** @param turn qué título de los de su idea le toca. */
+    class Option(val experience: Experience, val turn: Int)
+
+    /** @param round cada vez que se piden otros, uno más. */
+    class Options(val round: Int, val all: List<Option>)
+
+    /** Los recorridos que se proponen, para elegir. */
+    var options by mutableStateOf<Options?>(null)
+        private set
+    /** No queda ninguno que no se haya propuesto ya. */
+    var exhausted by mutableStateOf(false)
+        private set
+    private val proposals = Proposals(app)
+
+    /** Varios recorridos distintos con lo pedido, que no se hayan propuesto antes. */
+    fun suggest() {
         val city = form.city ?: return
-        val wanted = form
         status = Status.PLANNING
         planning?.cancel()
         planning = viewModelScope.launch {
-            // Sin salir de la ciudad.
-            val found = runCatching { catalogue.nearby(city.position, CITY_KM, language) }.getOrNull()
-            // La ciudad se llama como la eligió: de lo que hay en Londres se dice también «Chelsea» o «Reino Unido».
-            val around = stopsOf(found, city.position).map { if (city.detail != null) it.copy(city = city.name) else it }
-            val places = ItineraryDesigner.highlights(around, found?.ranking.orEmpty(), wanted.interests, found?.editorial.orEmpty())
-            val request = ItineraryRequest(
-                minutes = wanted.hours?.times(60),
-                dayPart = DayPart.FULL_DAY.takeIf { wanted.hours == null },
-                interests = wanted.interests,
-            )
-            // Lo que le gusta es lo marcado, no lo aprendido: aquí se ve y se puede quitar.
-            val profile = TravellerProfile(visited = profiles.load().visited)
-            val plan = ItineraryDesigner.plan(city.position, places, request, profile, wanted.start)
-            if (plan.stops.isEmpty()) {
-                status = if (connected()) Status.NOTHING else Status.OFFLINE
-                return@launch
+            val (found, made) = make(city)
+            exhausted = false
+            if (made.isNotEmpty()) options = Options((options?.round ?: 0) + 1, made)
+            status = when {
+                made.isNotEmpty() -> Status.READY
+                found >= A_FEW -> Status.EXHAUSTED
+                connected() -> Status.NOTHING
+                else -> Status.OFFLINE
             }
-            val fed = meals.complete(ItineraryDesigner.startingAt(plan, wanted.start))
-            draft = SavedItinerary(DRAFT, 0, ItineraryDesigner.startingAt(fed, wanted.start))
-            status = Status.IDLE
         }
+    }
+
+    /** Otros, en lugar de los que se ven. */
+    fun suggestMore() {
+        val city = form.city ?: return
+        if (planning?.isActive == true) return
+        planning = viewModelScope.launch {
+            val (_, made) = make(city)
+            if (made.isEmpty()) exhausted = true else options = Options((options?.round ?: 0) + 1, made)
+        }
+    }
+
+    /** Ya se ven. */
+    fun seen() {
+        if (status == Status.READY) status = Status.IDLE
+    }
+
+    /** @return cuántos sitios hay y los recorridos hechos con ellos. */
+    private suspend fun make(city: City): Pair<Int, List<Option>> {
+        val wanted = form
+        // Sin salir de la ciudad.
+        val found = runCatching { catalogue.nearby(city.position, CITY_KM, language) }.getOrNull()
+        // La ciudad se llama como la eligió: de lo que hay en Londres se dice también «Chelsea» o «Reino Unido».
+        val places = stopsOf(found, city.position).map { if (city.detail != null) it.copy(city = city.name) else it }
+        val request = ItineraryRequest(
+            minutes = wanted.hours?.times(60),
+            dayPart = DayPart.FULL_DAY.takeIf { wanted.hours == null },
+            interests = wanted.interests,
+        )
+        val past = proposals.past()
+        val made = withContext(Dispatchers.Default) {
+            Experiences.propose(
+                places, found?.ranking.orEmpty(), found?.editorial.orEmpty(), request,
+                // Lo que le gusta es lo marcado, no lo aprendido: aquí se ve y se puede quitar.
+                TravellerProfile(visited = profiles.load().visited), wanted.start,
+                past = past,
+                saved = store.planned().map { trip -> trip.proposal.stops.mapTo(HashSet()) { it.id } },
+                dropped = proposals.dropped(),
+            )
+        }
+        proposals.remember(made.map { e -> PastProposal(e.theme, e.proposal.stops.mapTo(HashSet()) { it.id }) })
+        val here = places.mapTo(HashSet()) { it.id }
+        val salt = proposals.salt
+        return places.size to made.map { e -> Option(e, salt + past.count { old -> old.theme == e.theme && old.stops.any(here::contains) }) }
+    }
+
+    /** El elegido, para verlo, cambiarlo o guardarlo; mientras, se busca dónde comer. */
+    fun choose(option: Option, title: String) {
+        val start = form.start
+        touched = false
+        draft = SavedItinerary(DRAFT, 0, ItineraryDesigner.startingAt(option.experience.proposal, start).copy(title = title))
+        feed(DRAFT)
     }
 
     /** Vacío, para elegir las paradas a mano. */
     fun byHand() {
         val city = form.city ?: return
+        touched = false
         draft = SavedItinerary(
             DRAFT, 0,
             ItineraryProposal(emptyList(), 0, mealAfter = null, request = ItineraryRequest(), from = city.position, startMinute = form.start),
@@ -381,7 +448,18 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         val after = ItineraryDesigner.startingAt(change(before), before.startMinute)
         if (after == before) return
         write(id, after)
+        if (id == DRAFT) {
+            touched = true
+            // Lo que quita de una propuesta no le interesaba: saldrá menos.
+            if (after.title != null) (before.stops - after.stops.toSet()).mapTo(HashSet()) { it.id }.takeIf { it.isNotEmpty() }?.let(proposals::drop)
+        }
+        feed(id)
+    }
+
+    /** Busca dónde comer, si toca y aún no se sabe. */
+    private fun feed(id: String) {
         feeding.remove(id)?.cancel()
+        val after = current(id) ?: return
         if (after.mealAfter == null || after.meal != null) return
         feeding[id] = viewModelScope.launch {
             val fed = meals.complete(after)
@@ -420,6 +498,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun start(id: String, minute: Int) {
+        if (id == DRAFT) touched = true
         if (id == DRAFT) draft = draft?.let { it.copy(proposal = ItineraryDesigner.startingAt(it.proposal, minute).copy(startMinute = minute)) }
         else store.setStart(id, minute)
     }
@@ -471,6 +550,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         private const val RADIUS = "radius_km"
         /** Un recorrido no sale de la ciudad. */
         private const val CITY_KM = 8
+        /** Con menos sitios no hay recorrido que hacer. */
+        private const val A_FEW = 3
         private const val TYPING_MS = 350L
         private const val LOCATE_MS = 8_000L
         private const val FRESH_MS = 10 * 60_000L
