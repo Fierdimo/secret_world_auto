@@ -16,8 +16,10 @@ class CatalogueRepositoryTest {
         private val error: Throwable? = null,
     ) : SecretWorldApi {
         var calls = 0
-        override suspend fun placesNearby(request: PlacesRequest): PlacesResponse {
+        val langs = mutableListOf<String?>()
+        override suspend fun placesNearby(lang: String?, request: PlacesRequest): PlacesResponse {
             calls++
+            langs += lang
             error?.let { throw it }
             return response!!
         }
@@ -136,6 +138,81 @@ class CatalogueRepositoryTest {
         // Quien solo narra en español no se queda sin el Big Ben porque el catálogo lo tenga en inglés.
         val own = CatalogueRepository(api, WikipediaPlaces(), cache, ownLanguageOnly = true).nearby(london, language = spanish).places.map { it.id }
         assertEquals(wiki.map { it.id }.toSet(), own.filter { it.startsWith("wiki:") }.toSet())
+    }
+
+    @Test
+    fun `el telefono lo pide todo en su idioma, lo mas visto primero y con lo conocido en su puesto`() = runTest {
+        val spanish = com.secretworld.auto.domain.VoiceLanguage.SPANISH
+        val london = Coordinates(51.5074, -0.1278)
+        fun dto(id: Long, name: String, views: Int, lat: Double) = PlaceDto(
+            oid = id, name = name, contentViews = views, languageCode = "es",
+            description = "Uno de los sitios que más se visitan de toda la ciudad, y por dentro esconde más de un secreto.",
+            address = PlaceAddressDto(lat, -0.12, NamedDto("Londra"), NamedDto("Regno Unito")),
+        )
+        val api = FakeApi(response = PlacesResponse(listOf(dto(1, "Londres: Siete narices", 5, 51.51), dto(2, "El Museo Británico es el más visitado", 50, 51.519), dto(3, "Londres: Oso de Paddington", 900, 51.516))))
+        val cache = PlaceCache(java.nio.file.Files.createTempDirectory("places").toFile())
+        cache.around(london, "wikidata-famous-3-25km", spanish) { listOf(place("wiki:Q1", "Torre de Londres", Coordinates(51.508, -0.076)), place("wiki:Q2", "Museo Británico", Coordinates(51.5194, -0.127))) }
+
+        val early = mutableListOf<CatalogueRepository.Result>()
+        val result = CatalogueRepository(api, WikipediaPlaces(famous = true), cache, ownLanguageOnly = true, everything = true).nearby(london, language = spanish) { early += it }
+
+        assertEquals(listOf<String?>("es"), api.langs)
+        assertEquals(listOf("3", "2", "1"), result.editorial)
+        assertEquals(listOf("wiki:Q1", "2"), result.ranking)
+        assertEquals(setOf("Siete narices", "El Museo Británico", "Oso de Paddington", "Torre de Londres"), result.places.map { it.name }.toSet())
+        assertEquals("Londres", result.places.first { it.id == "1" }.city)
+    }
+
+    /** Ciento cincuenta fichas en dos páginas; la segunda puede fallar. */
+    private class PagedApi(private val broken: Boolean = false) : SecretWorldApi {
+        val pages = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        override suspend fun placesNearby(lang: String?, request: PlacesRequest): PlacesResponse {
+            pages += request.page
+            if (request.page > 1) {
+                kotlinx.coroutines.delay(300)
+                if (broken) throw java.io.IOException("cortado")
+            }
+            val ids = ((request.page - 1) * request.perPage + 1..minOf(request.page * request.perPage, 150))
+            return PlacesResponse(
+                ids.map {
+                    PlaceDto(
+                        oid = it.toLong(), name = "Sitio número $it", contentViews = it, languageCode = "es",
+                        description = "Uno de los sitios que más se visitan de toda la ciudad, y por dentro esconde más de un secreto.",
+                        address = PlaceAddressDto(41.90, 12.49, NamedDto("Roma"), NamedDto("Italia")),
+                    )
+                },
+                PlacesMeta(total = 150),
+            )
+        }
+    }
+
+    @Test
+    fun `ensena la primera pagina mientras llegan las demas`() = runTest {
+        val api = PagedApi()
+        val early = mutableListOf<CatalogueRepository.Result>()
+        val result = CatalogueRepository(api, everything = true).nearby(rome, language = com.secretworld.auto.domain.VoiceLanguage.SPANISH) { early += it }
+
+        assertEquals(listOf(1, 2), api.pages.toList())
+        assertEquals(100, early.single().places.size)
+        assertEquals(150, result.places.size)
+        assertEquals("150", result.editorial.first())
+    }
+
+    @Test
+    fun `si la segunda pagina falla se queda la primera, sin guardarla como si fuera todo`() = runTest {
+        val api = PagedApi(broken = true)
+        val repository = CatalogueRepository(api, cache = PlaceCache(java.nio.file.Files.createTempDirectory("places").toFile()), everything = true)
+        val spanish = com.secretworld.auto.domain.VoiceLanguage.SPANISH
+        assertEquals(100, repository.nearby(rome, language = spanish).places.size)
+        repository.nearby(rome, language = spanish)
+        assertEquals(listOf(1, 2, 1, 2), api.pages.toList())
+    }
+
+    @Test
+    fun `el telefono, sin red, no ensena el respaldo en ingles`() = runTest {
+        val result = CatalogueRepository(FakeApi(error = java.io.IOException("sin red")), everything = true).nearby(rome)
+        assertTrue(result.places.isEmpty())
+        assertEquals(CatalogueRepository.Source.FALLBACK, result.source)
     }
 
     private fun place(id: String, name: String, position: Coordinates) =

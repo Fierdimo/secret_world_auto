@@ -10,6 +10,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,11 +33,13 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -56,11 +60,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +94,7 @@ internal fun ExploreMap(model: PlanModel, onCreate: (City) -> Unit, onBack: () -
     val now = model.around
     val city = model.exploring
     val here = stringResource(R.string.new_here)
+    var measuring by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Night)) {
         if (now is PlanModel.Around.Found) Found(now) else Waiting(now) { model.explore(city) }
         Row(
@@ -112,8 +122,71 @@ internal fun ExploreMap(model: PlanModel, onCreate: (City) -> Unit, onBack: () -
                 }
             }
         }
+        Row(
+            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = HEADER, end = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (now is PlanModel.Around.Found && now.more) {
+                val looking = stringResource(R.string.near_looking)
+                CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = looking }, strokeWidth = 2.dp)
+            }
+            Reach(model.radiusKm) { measuring = true }
+        }
+    }
+    if (measuring) {
+        ReachSheet(model.radiusKm, onDismiss = { measuring = false }) {
+            measuring = false
+            model.reach(it)
+        }
     }
 }
+
+/** Hasta dónde se mira; tocarlo lo cambia. */
+@Composable
+private fun Reach(km: Int, onClick: () -> Unit) {
+    val label = stringResource(R.string.near_reach) + ": " + reachText(km)
+    Row(
+        Modifier
+            .heightIn(min = 40.dp)
+            .clip(CircleShape)
+            .background(Night.copy(alpha = 0.82f))
+            .border(1.dp, Gold.copy(alpha = 0.6f), CircleShape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp)
+            .clearAndSetSemantics {
+                contentDescription = label
+                role = Role.Button
+                onClick {
+                    onClick()
+                    true
+                }
+            },
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_reach), contentDescription = null, Modifier.size(18.dp), tint = Gold)
+        Text(reachText(km), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ReachSheet(km: Int, onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.near_reach), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlanModel.RADII_KM.forEach { Choice(reachText(it), it == km) { onPick(it) } }
+            }
+        }
+    }
+}
+
+private fun reachText(km: Int) = "$km km"
 
 /** Buscando, o por qué no hay nada. */
 @Composable
@@ -142,10 +215,10 @@ private fun Found(found: PlanModel.Around.Found) {
     val scope = rememberCoroutineScope()
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER + 40.dp
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + CARD_HEIGHT + 24.dp
     val me = found.center.takeIf { found.here }
-    val scene = remember(found) { MapScene(places.map { MapPin(it) }, me) }
+    val scene = remember(found) { MapScene(places.map { MapPin(it) }, me, center = found.center) }
     Box(Modifier.fillMaxSize()) {
         PlacesMap(
             scene,

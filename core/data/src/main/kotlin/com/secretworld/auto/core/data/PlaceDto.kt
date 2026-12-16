@@ -14,7 +14,12 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class PlacesResponse(
     val data: List<PlaceDto> = emptyList(),
+    val meta: PlacesMeta? = null,
 )
+
+/** @param total cuántas fichas hay en la zona, no cuántas vienen en esta página. */
+@Serializable
+data class PlacesMeta(@SerialName("placeCountData") val total: Int? = null)
 
 @Serializable
 data class PlaceDto(
@@ -23,6 +28,8 @@ data class PlaceDto(
     val description: String? = null,
     @SerialName("historical_descr") val historicalDescription: String? = null,
     @SerialName("image_path") val imagePath: String? = null,
+    @SerialName("oid_place_type") val type: Int? = null,
+    val contentViews: Int? = null,
     @SerialName("language_code") val languageCode: String? = null,
     @SerialName("place_address") val address: PlaceAddressDto? = null,
     @SerialName("place_media") val media: List<PlaceMediaDto> = emptyList(),
@@ -53,11 +60,15 @@ data class NamedDto(val name: String? = null)
 @Serializable
 data class PlacesRequest(
     val page: Int = 1,
-    @SerialName("per_page") val perPage: Int = 30,
+    @SerialName("per_page") val perPage: Int = PER_PAGE,
     val lat: Double,
     val long: Double,
     @SerialName("min_range") val minRange: Int = 0,
     @SerialName("max_range") val maxRange: Int = 30,
     @SerialName("content_type") val contentType: Int = 1,
     val lang: String = "en",
-)
+) {
+    companion object {
+        const val PER_PAGE = 30
+    }
+}

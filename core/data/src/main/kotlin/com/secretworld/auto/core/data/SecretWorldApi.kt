@@ -7,19 +7,21 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import retrofit2.http.Body
+import retrofit2.http.Header
 import retrofit2.http.POST
 import java.util.concurrent.TimeUnit
 
 /** El API de Secret World, la parte que necesita el coche. */
 interface SecretWorldApi {
 
+    /** @param lang en qué idioma se quieren los textos. El del cuerpo no cuenta: sin la cabecera, todo llega en inglés. */
     @POST("places/cards")
-    suspend fun placesNearby(@Body request: PlacesRequest): PlacesResponse
+    suspend fun placesNearby(@Header("lang") lang: String?, @Body request: PlacesRequest): PlacesResponse
 
     companion object {
         const val BASE_URL = "https://api.sworld.co.uk/api/v1/"
 
-        fun create(identity: DeviceIdentity): SecretWorldApi {
+        fun create(identity: DeviceIdentity, readSeconds: Long = SECONDS_READ): SecretWorldApi {
             val json = Json {
                 // La respuesta trae decenas de campos que no usamos, y el backend
                 // añade más con el tiempo. Sin esto, cada cambio suyo nos rompe.
@@ -29,7 +31,7 @@ interface SecretWorldApi {
 
             val client = OkHttpClient.Builder()
                 .connectTimeout(SECONDS_CONNECT, TimeUnit.SECONDS)
-                .readTimeout(SECONDS_READ, TimeUnit.SECONDS)
+                .readTimeout(readSeconds, TimeUnit.SECONDS)
                 .addInterceptor(headers(identity))
                 .build()
 

@@ -5,7 +5,11 @@ import com.secretworld.auto.domain.NarrationTextSource
 import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.PlaceKinds
 import com.secretworld.auto.domain.VoiceLanguage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /**
@@ -31,6 +35,11 @@ class CatalogueRepository(
      * puede quitar de en medio la de Wikipedia en español: se quedaba sin ninguna.
      */
     private val ownLanguageOnly: Boolean = false,
+    /**
+     * Todo lo que tiene Secret World en la zona, en el idioma de quien mira y lo
+     * más visto primero: el teléfono. El coche pide solo lo más cercano.
+     */
+    private val everything: Boolean = false,
 ) : NarrationTextSource {
 
     /**
@@ -44,60 +53,116 @@ class CatalogueRepository(
         val places: List<Place>,
         val source: Source,
         val failure: String? = null,
-        /** Los ids de Wikipedia en el orden en que los dio: con `famous`, del más conocido al menos. */
+        /**
+         * Los ids en el orden en que dio los suyos Wikipedia: con `famous`, del más
+         * conocido al menos. Lo que también tiene Secret World va con su ficha.
+         */
         val ranking: List<String> = emptyList(),
+        /** Los ids de Secret World, del más visto al menos, si se pidió todo. */
+        val editorial: List<String> = emptyList(),
     ) {
         /**
          * Solo lo que de verdad está por [position]: sin red y sin nada guardado, el
          * catálogo contesta con su respaldo, que es Roma, y en Cartagena no son
          * sitios cercanos.
          */
-        fun around(position: Coordinates): List<Place> = places.filter { position.distanceTo(it.position) <= NEAR_ENOUGH_METERS }
+        fun around(position: Coordinates, meters: Double = NEAR_ENOUGH_METERS): List<Place> = places.filter { position.distanceTo(it.position) <= meters }
     }
 
     private val texts = mutableMapOf<String, String>()
     private var lastKey: String? = null
     private var lastResult: Result? = null
 
+    /**
+     * @param early lo que va llegando, para enseñar algo mientras: lo de Wikipedia y,
+     * si el catálogo ocupa varias páginas, la primera.
+     */
     suspend fun nearby(
         position: Coordinates,
         radiusKm: Int = DEFAULT_RADIUS_KM,
         language: VoiceLanguage = VoiceLanguage.ENGLISH,
-    ): Result {
+        early: ((Result) -> Unit)? = null,
+    ): Result = coroutineScope {
         // Redondear la clave evita repetir la llamada cada vez que el coche avanza
         // unos metros, que es constantemente.
         val key = "%.2f,%.2f,%d,%s".format(position.latitude, position.longitude, radiusKm, language.code)
-        lastResult?.takeIf { key == lastKey }?.let { return it }
+        lastResult?.takeIf { key == lastKey }?.let { return@coroutineScope it }
 
-        val fetched = cached(position, "catalogue", language) {
+        // Fuera del hilo de la pantalla: son cientos de textos que leer y limpiar.
+        val first = CompletableDeferred<List<Place>?>()
+        val asked = async(Dispatchers.IO) { catalogue(position, radiusKm, language) { first.complete(it) } }
+        asked.invokeOnCompletion { first.complete(null) }
+        val around = wikipedia?.let { withContext(Dispatchers.IO) { aroundWikipedia(it, position, radiusKm, language) } }
+        if (early != null && around != null && around.places.isNotEmpty() && !first.isCompleted) {
+            early(merge(fallback("el catálogo no ha llegado"), around, position, radiusKm, language))
+        }
+        val page = first.await()?.takeIf { it.isNotEmpty() }
+        if (early != null && page != null && !asked.isCompleted) {
+            early(Result(page, Source.LIVE).with(around, position, radiusKm, language))
+        }
+        val result = asked.await()
+            .map { places -> if (places.isEmpty()) fallback("el catálogo no devolvió lugares utilizables aquí") else Result(places, Source.LIVE) }
+            .getOrElse { error ->
+                val reason = error.message ?: error::class.simpleName ?: "error de red"
+                // Si se cortó a medias, vale lo que llegó.
+                if (page != null) Result(page, Source.LIVE, reason) else fallback(reason)
+            }
+            .with(around, position, radiusKm, language)
+
+        result.places.forEach { place -> place.summary?.let { texts[place.id] = it } }
+        // El respaldo no se recuerda: si no, al volver la red se servía otra vez
+        // él en vez de pedir el catálogo de verdad. Lo mismo si el catálogo falló.
+        if (result.source != Source.FALLBACK && !(everything && result.failure != null)) {
+            lastKey = key
+            lastResult = result
+        }
+        result
+    }
+
+    /**
+     * @param onFirst la primera página, si hay más. Se piden solo las que hacen
+     * falta: casi todas las ciudades caben en una.
+     */
+    private suspend fun catalogue(
+        position: Coordinates,
+        radiusKm: Int,
+        language: VoiceLanguage,
+        onFirst: (List<Place>) -> Unit,
+    ): kotlin.Result<List<Place>> =
+        cached(position, if (everything) "sworld-${radiusKm}km" else "catalogue", language) {
             withContext(Dispatchers.IO) {
-                api.placesNearby(
+                suspend fun page(number: Int) = api.placesNearby(
+                    lang = language.code.takeIf { everything },
                     PlacesRequest(
+                        page = number,
                         lat = position.latitude,
                         long = position.longitude,
+                        perPage = if (everything) ALL_PER_PAGE else PlacesRequest.PER_PAGE,
                         maxRange = radiusKm,
                         lang = language.code,
                     ),
                 )
-            }.data.mapNotNull { PlaceMapper.toDomain(it, language) }.deduplicate()
-        }
-        val result = fetched
-            .map { places -> if (places.isEmpty()) fallback("el catálogo no devolvió lugares utilizables aquí") else Result(places, Source.LIVE) }
-            .getOrElse { error -> fallback(error.message ?: error::class.simpleName ?: "error de red") }
-            .let { catalogue -> withWikipedia(catalogue, position, language) }
+                fun read(found: List<PlaceDto>) =
+                    PlaceMapper.toDomain(if (everything) found.sortedByDescending { it.contentViews ?: 0 } else found, language).deduplicate()
 
-        result.places.forEach { place -> place.summary?.let { texts[place.id] = it } }
-        // El respaldo no se recuerda: si no, al volver la red se servía otra vez
-        // él en vez de pedir el catálogo de verdad.
-        if (result.source != Source.FALLBACK) {
-            lastKey = key
-            lastResult = result
+                val start = page(1)
+                val pages = if (everything) (((start.meta?.total ?: 0) + ALL_PER_PAGE - 1) / ALL_PER_PAGE).coerceAtMost(MAX_PAGES) else 1
+                if (pages <= 1) return@withContext read(start.data)
+                onFirst(read(start.data))
+                val rest = coroutineScope { (2..pages).map { async { page(it).data } }.awaitAll().flatten() }
+                read((start.data + rest).distinctBy { it.oid })
+            }
         }
-        return result
+
+    private fun Result.with(around: WikipediaPlaces.Around?, position: Coordinates, radiusKm: Int, language: VoiceLanguage): Result = when {
+        around != null && around.places.isNotEmpty() -> merge(this, around, position, radiusKm, language)
+        everything && source == Source.LIVE -> copy(editorial = places.map { it.id })
+        else -> this
     }
 
+    /** El respaldo es Roma y en inglés: en el coche, mejor que nada; el teléfono dice que no hay conexión. */
     private fun fallback(reason: String) =
-        Result(CuratedCatalogue.places.deduplicate(), Source.FALLBACK, reason)
+        Result(if (everything) emptyList() else CuratedCatalogue.places.deduplicate(), Source.FALLBACK, reason)
 
     /**
      * Pasa por la caché de zona si la hay. Sin caché, la llamada tal cual, y
@@ -119,20 +184,14 @@ class CatalogueRepository(
      * vende. Si el catálogo no tenía nada de aquí —el respaldo es Roma, y el
      * coche puede estar en cualquier parte—, se queda solo Wikipedia y se dice.
      */
-    private suspend fun withWikipedia(catalogue: Result, position: Coordinates, language: VoiceLanguage): Result {
-        val wiki = wikipedia ?: return catalogue
-        val around = cache?.let { store ->
-            // Wikipedia también por zona: la ciudad no se mueve de sitio.
-            // "wikidata": los de antes, uno por Wikipedia, no se mezclan con los de ahora.
-            val places = store.around(position, wiki.cacheKey, language) { wiki.around(position, language).places }
-            WikipediaPlaces.Around(places, places.firstNotNullOfOrNull { it.city })
-        } ?: wiki.around(position, language)
-        if (around.places.isEmpty()) return catalogue
-
-        val nearEnough = catalogue.places.filter { position.distanceTo(it.position) < NEAR_ENOUGH_METERS }
+    private fun merge(catalogue: Result, around: WikipediaPlaces.Around, position: Coordinates, radiusKm: Int, language: VoiceLanguage): Result {
+        val reach = if (everything) radiusKm * 1_000.0 else NEAR_ENOUGH_METERS
+        val nearEnough = catalogue.places.filter { position.distanceTo(it.position) < reach }
         val known = nearEnough.filter { !PlaceKinds.isCityGuide(it) && (!ownLanguageOnly || it.contentLanguage == null || it.contentLanguage == language) }
+        // Lo conocido que también tiene Secret World, con su ficha.
+        val own = around.places.associate { wikiPlace -> wikiPlace.id to known.firstOrNull { samePlace(it, wikiPlace) }?.id }
         val extra = around.places
-            .filterNot { wikiPlace -> known.any { samePlace(it, wikiPlace) } }
+            .filter { own[it.id] == null }
             // Dos elementos de Wikidata pueden acabar en artículos con el mismo
             // título (la Domus Aurea salía dos veces): se queda el más cercano.
             .sortedBy { position.distanceTo(it.position) }
@@ -140,12 +199,22 @@ class CatalogueRepository(
             // El catálogo trae ciudad; Wikipedia la sabe aparte. Que todos digan la misma.
             .map { if (it.city == null) it.copy(city = nearEnough.firstOrNull()?.city ?: around.city) else it }
         val merged = (nearEnough + extra).sortedBy { position.distanceTo(it.position) }
-        val ranking = around.places.map { it.id }
+        val ranking = around.places.map { own[it.id] ?: it.id }.distinct()
+        val editorial = if (everything) nearEnough.map { it.id } else emptyList()
         return if (nearEnough.isEmpty()) {
             Result(merged, Source.POI, catalogue.failure, ranking)
         } else {
-            Result(merged, catalogue.source, catalogue.failure, ranking)
+            Result(merged, catalogue.source, catalogue.failure, ranking, editorial)
         }
+    }
+
+    private suspend fun aroundWikipedia(wiki: WikipediaPlaces, position: Coordinates, radiusKm: Int, language: VoiceLanguage): WikipediaPlaces.Around {
+        suspend fun ask() = if (everything) wiki.around(position, language, radiusKm * 1_000) else wiki.around(position, language)
+        val store = cache ?: return ask()
+        // Wikipedia también por zona: la ciudad no se mueve de sitio.
+        // "wikidata": los de antes, uno por Wikipedia, no se mezclan con los de ahora.
+        val places = store.around(position, if (everything) "${wiki.cacheKey}-${radiusKm}km" else wiki.cacheKey, language) { ask().places }
+        return WikipediaPlaces.Around(places, places.firstNotNullOfOrNull { it.city })
     }
 
     /**
@@ -173,7 +242,7 @@ class CatalogueRepository(
      * ordena por distancia.
      */
     private fun List<Place>.deduplicate(): List<Place> =
-        distinctBy { it.name.lowercase().trim() }
+        distinctBy { it.name.lowercase().trim().replace(ARTICLE, "") }
 
     /**
      * El texto de narración es el mismo que muestra la ficha. Que sean el mismo no
@@ -185,6 +254,11 @@ class CatalogueRepository(
 
     private companion object {
         const val DEFAULT_RADIUS_KM = 25
+        /** El servidor no comprime: las 219 de Roma son 1,2 MB, y de cien en cien se ve algo en la mitad de tiempo. */
+        const val ALL_PER_PAGE = 100
+        const val MAX_PAGES = 3
+        /** «El Big Ben» y «Big Ben» son el mismo. */
+        val ARTICLE = Regex("^(el|la|los|las|il|lo|i|gli|le|the) |^l['’]")
         /** Más lejos que esto, un lugar no es "de alrededor" para nadie. */
         const val NEAR_ENOUGH_METERS = 50_000.0
         /** Las coordenadas del catálogo no son exactas. */

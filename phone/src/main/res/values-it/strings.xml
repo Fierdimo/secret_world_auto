@@ -79,6 +79,7 @@
     <string name="near_detail">Scopri le meraviglie vicine</string>
     <string name="near_looking">Cerco luoghi…</string>
     <string name="near_none">Non ci sono luoghi qui intorno.</string>
+    <string name="near_reach">Distanza massima</string>
     <string name="near_directions">Indicazioni</string>
     <string name="place_wikipedia">Testo di Wikipedia · CC BY-SA</string>
     <string name="city_london">Londra</string>

@@ -553,8 +553,11 @@ object ItineraryDesigner {
      * [interests]. Sin esto se elige lo más cercano al centro, aunque al lado esté
      * el Duomo. Lo conocido que no encaja va también: completa si falta. Quien no
      * pide arte no quiere dos museos pegados, que se llevan la mañana: el mejor.
+     *
+     * @param editorial lo de Secret World, de lo más visto a lo menos: con el
+     * catálogo entero de una ciudad, también ahí se elige lo mejor.
      */
-    fun highlights(places: List<Place>, ranking: List<String>, interests: Set<Interest>): List<Place> {
+    fun highlights(places: List<Place>, ranking: List<String>, interests: Set<Interest>, editorial: List<String> = emptyList()): List<Place> {
         val rank = ranking.withIndex().associate { (index, id) -> id to index }
         val known = places.filter { it.id in rank }.sortedBy { rank.getValue(it.id) }.fold(emptyList<Place>()) { kept, place ->
             val again = Interest.ART !in interests && StopKind.of(place) == StopKind.MUSEUM &&
@@ -564,7 +567,11 @@ object ItineraryDesigner {
         val best = (known.filter { interests.isEmpty() || matches(it, interests) }.take(HIGHLIGHTS) + known.take(HIGHLIGHTS)).mapTo(HashSet()) { it.id }
         // Varias fichas en el mismo punto son temas, no sitios: «Sunday roast», en el centro de Londres.
         val piled = places.filter { it.id !in rank }.groupingBy { it.position }.eachCount().filterValues { it >= PILED }.keys
-        return places.filter { if (it.id in rank) it.id in best else it.position !in piled }
+        val seen = editorial.withIndex().associate { (index, id) -> id to index }
+        val own = places.filter { it.id !in rank && it.position !in piled }.sortedBy { seen[it.id] ?: Int.MAX_VALUE }
+        val ownBest = if (editorial.isEmpty()) own else own.filter { interests.isEmpty() || matches(it, interests) }.take(HIGHLIGHTS) + own.take(HIGHLIGHTS)
+        ownBest.mapTo(best) { it.id }
+        return places.filter { it.id in best }
     }
 
     /** Con parada para comer, tras la visita que termina pasada la hora; si ninguna, tras la última. Falta buscar dónde. */

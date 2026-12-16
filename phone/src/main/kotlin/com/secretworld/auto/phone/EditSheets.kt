@@ -247,5 +247,5 @@ private fun plain(text: String): String =
 
 private const val STEP = 15
 private const val MAX_STAY = 240
-private const val MAX_SHOWN = 60
+private const val MAX_SHOWN = 300
 private const val SAME_PLACE_M = 60.0

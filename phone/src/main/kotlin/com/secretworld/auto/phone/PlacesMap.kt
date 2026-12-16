@@ -79,12 +79,14 @@ internal data class MapPin(val place: Place, val number: Int? = null, val food: 
  * Lo que se dibuja: los sitios, dónde está uno y, si es un itinerario, la línea
  * que los une. @param tour son las paradas de un itinerario: se ven todas y
  * ninguna tapa a otra; si no, las que no caben van saliendo al acercarse.
+ * @param center de dónde es lo que se enseña: al llegar se ve lo de alrededor.
  */
 internal data class MapScene(
     val pins: List<MapPin>,
     val me: Coordinates? = null,
     val path: List<Coordinates> = emptyList(),
     val tour: Boolean = false,
+    val center: Coordinates? = null,
 )
 
 /** Lo que tapan el título y la ficha, y el margen hasta los sitios. En píxeles. */
@@ -157,13 +159,16 @@ internal class PinMap(private val context: Context, private val scope: Coroutine
     private val density = context.resources.displayMetrics.density
     private val photos = HashMap<String, Bitmap>()
     private val asked = HashSet<String>()
-    /** De cuatro en cuatro: Wikimedia corta a quien pide todo de golpe. */
-    private val turn = Semaphore(4)
+    /** De cuatro en cuatro: Wikimedia corta a quien pide todo de golpe. Las de Secret World, de ocho en ocho. */
+    private val wikimedia = Semaphore(4)
+    private val own = Semaphore(8)
     private var map: MapLibreMap? = null
     private var style: Style? = null
     private var scene: MapScene? = null
     private var room = MapRoom(0, 0, 0)
     private var selected: Int? = null
+    private var selectedId: String? = null
+    private var framed = false
     /** Se ha movido el mapa, o se ha ido a un sitio: ya no se encuadra todo. */
     private var moved = false
     private var closed = false
@@ -191,6 +196,8 @@ internal class PinMap(private val context: Context, private val scope: Coroutine
             ready.addOnCameraMoveStartedListener { if (it == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) moved = true }
             // Al acabar de moverse, las paradas que se tapan, otra vez una al lado de otra.
             ready.addOnCameraIdleListener { if (scene?.tour == true) draw() }
+            // Solo las fotos de lo que se ve: en una ciudad hay cientos.
+            view.addOnDidBecomeIdleListener { loadVisible() }
             frame()
             ready.setStyle(Style.Builder().fromUri(OsmEndpoints.PUBLIC_STYLE_NIGHT)) { loaded ->
                 if (closed) return@setStyle
@@ -213,20 +220,26 @@ internal class PinMap(private val context: Context, private val scope: Coroutine
         if (scene?.pins?.map { it.place.id } != next.pins.map { it.place.id }) moved = false
         scene = next
         room = space
-        if (!moved) frame()
+        // Llega más con el mapa ya puesto: sigue elegido el mismo, y la cámara, donde estaba.
+        selected = next.pins.indexOfFirst { it.place.id == selectedId }.takeIf { it >= 0 } ?: selected?.coerceAtMost(next.pins.lastIndex)
+        if (if (next.tour) !moved else !framed) frame()
         draw()
-        loadPhotos(next)
+        // Las primeras, ya; las demás, al verse.
+        loadPhotos(if (next.tour) next.pins else next.pins.take(FIRST))
     }
 
     fun select(index: Int?) {
-        val before = selected
-        if (index == before) return
+        val pins = scene?.pins.orEmpty()
+        val before = selectedId
+        val place = index?.let(pins::getOrNull)?.place
+        if (index == selected && place?.id == before) return
         selected = index
+        selectedId = place?.id
         draw()
-        // La primera es la de llegar: se ve todo.
-        if (before == null || index == null) return
+        // La primera es la de llegar: se ve todo. Y si la de antes ya no está, no se ha ido a ninguna.
+        if (before == null || place == null || place.id == before || pins.none { it.place.id == before }) return
         val ready = map ?: return
-        val at = scene?.pins?.getOrNull(index)?.place?.position ?: return
+        val at = place.position
         moved = true
         ready.easeCamera(CameraUpdateFactory.newLatLngZoom(at.latLng(), ready.cameraPosition.zoom.coerceAtLeast(NEAR_ZOOM)), EASE_MS)
     }
@@ -235,9 +248,11 @@ internal class PinMap(private val context: Context, private val scope: Coroutine
     private fun frame() {
         val ready = map ?: return
         val now = scene ?: return
-        val places = (if (now.tour) now.pins else now.pins.take(FRAMED)).map { it.place.position }
+        val near = now.pins.filter { now.center == null || now.center.distanceTo(it.place.position) < NEAR_M }.ifEmpty { now.pins }
+        val places = (if (now.tour) now.pins else near.take(FRAMED)).map { it.place.position }
         val points = (places + now.path + listOfNotNull(now.me)).distinct()
         if (points.isEmpty()) return
+        framed = true
         if (points.size == 1) {
             ready.setPadding(0, room.top, 0, room.bottom)
             ready.moveCamera(CameraUpdateFactory.newLatLngZoom(points[0].latLng(), NEAR_ZOOM))
@@ -314,12 +329,20 @@ internal class PinMap(private val context: Context, private val scope: Coroutine
         fill(CHOSEN, listOfNotNull(selected?.let(features::getOrNull)))
     }
 
+    private fun loadVisible() {
+        val ready = map ?: return
+        val pins = scene?.pins ?: return
+        if (closed || style == null) return
+        val seen = ready.queryRenderedFeatures(RectF(0f, 0f, view.width.toFloat(), view.height.toFloat()), CHOSEN, PLACES)
+        loadPhotos(seen.map { it.getNumberProperty(INDEX).toInt() }.distinct().sorted().mapNotNull(pins::getOrNull))
+    }
+
     /** Del primero al último, cada una una vez. */
-    private fun loadPhotos(now: MapScene) {
+    private fun loadPhotos(pins: List<MapPin>) {
         val language = VoiceLanguage.fromTag(Locale.getDefault().language) ?: VoiceLanguage.ENGLISH
-        now.pins.filter { !it.food && asked.add(it.place.id) }.forEach { pin ->
+        pins.filter { !it.food && asked.add(it.place.id) }.forEach { pin ->
             scope.launch {
-                val photo = turn.withPermit { runCatching { CarPhotos.get(context).load(pin.place, language) }.getOrNull() } ?: return@launch
+                val photo = (if (pin.place.isFromWikipedia) wikimedia else own).withPermit { runCatching { CarPhotos.get(context).load(pin.place, language) }.getOrNull() } ?: return@launch
                 photos[pin.place.id] = photo
                 draw()
             }
@@ -415,6 +438,9 @@ internal class PinMap(private val context: Context, private val scope: Coroutine
         const val BIG_DP = 33f
         /** Los que se encuadran al llegar. */
         const val FRAMED = 8
+        const val FIRST = 12
+        /** Al llegar a una ciudad no se encuadra Windsor, aunque sea de lo más conocido. */
+        const val NEAR_M = 6_000.0
         const val NEAR_ZOOM = 14.5
         const val MAX_ZOOM = 16.0
         const val EASE_MS = 500

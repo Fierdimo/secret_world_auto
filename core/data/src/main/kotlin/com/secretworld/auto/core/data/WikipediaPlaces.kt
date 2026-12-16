@@ -80,7 +80,7 @@ class WikipediaPlaces(
     private suspend fun fetch(position: Coordinates, language: VoiceLanguage, radiusMeters: Int, limit: Int): Around = coroutineScope {
         // Lo conocido se pregunta solo en el idioma elegido: es el que se va a narrar.
         val found = (if (famous) listOf(language) else VoiceLanguage.entries)
-            .map { wiki -> async { wiki to runCatching { if (famous) renowned(wiki, position) else nearby(wiki, position, radiusMeters) }.getOrNull() } }
+            .map { wiki -> async { wiki to runCatching { if (famous) renowned(wiki, position, radiusMeters / 1_000) else nearby(wiki, position, radiusMeters) }.getOrNull() } }
             .awaitAll()
             .mapNotNull { (wiki, result) -> result?.let { wiki to it } }
             .toMap()
@@ -183,7 +183,7 @@ class WikipediaPlaces(
      * Braganza —lo enlaza cada rey— que la torre de Belém. El buscador de
      * Wikipedia lo ordena y, en la misma petición, da las coordenadas.
      */
-    private suspend fun renowned(wiki: VoiceLanguage, position: Coordinates): Pair<List<Hit>, String?> = coroutineScope {
+    private suspend fun renowned(wiki: VoiceLanguage, position: Coordinates, km: Int): Pair<List<Hit>, String?> = coroutineScope {
         // De cincuenta en cincuenta, que es hasta donde da las descripciones de una vez.
         val parts = (0 until FAMOUS_POOL step MAX_IDS).map { offset ->
             async {
@@ -194,7 +194,7 @@ class WikipediaPlaces(
                             api(wiki).newBuilder()
                                 .addQueryParameter("action", "query")
                                 .addQueryParameter("generator", "search")
-                                .addQueryParameter("gsrsearch", "nearcoord:${FAMOUS_KM}km,${position.latitude},${position.longitude}")
+                                .addQueryParameter("gsrsearch", "nearcoord:${km}km,${position.latitude},${position.longitude}")
                                 .addQueryParameter("gsrsort", "relevance")
                                 .addQueryParameter("gsrqiprofile", "popular_inclinks_pv")
                                 .addQueryParameter("gsrlimit", MAX_IDS.toString())
@@ -325,10 +325,15 @@ class WikipediaPlaces(
             // Wikipedia pide identificarse; sin esto, limita o rechaza.
             .header("User-Agent", USER_AGENT)
             .build()
-        client.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "HTTP ${response.code} de Wikipedia" }
-            return response.body.string()
+        repeat(2) { attempt ->
+            client.newCall(request).execute().use { response ->
+                if (response.isSuccessful) return response.body.string()
+                // Si limita las peticiones, una segunda vez: media ciudad se quedaba fuera, y así se guardaba.
+                check(attempt == 0 && (response.code == 429 || response.code >= 500)) { "HTTP ${response.code} de Wikipedia" }
+            }
+            Thread.sleep(RETRY_MS)
         }
+        error("sin respuesta de Wikipedia")
     }
 
     /**
@@ -341,11 +346,11 @@ class WikipediaPlaces(
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
         const val USER_AGENT = "SecretWorldAuto/0.1 (https://sworld.co.uk; bench build)"
+        const val RETRY_MS = 1_000L
         const val RADIUS_M = 10_000
         const val LIMIT = 20
-        /** Lo más conocido: más sitios y sin salir de la ciudad. */
+        /** Lo más conocido: más sitios. */
         const val FAMOUS_LIMIT = 60
-        const val FAMOUS_KM = 8
         val CITY_TYPES = setOf("city", "adm3rd")
         /** Entre cuántos de los más conocidos se busca: en una capital, la mitad no se visita. */
         const val FAMOUS_POOL = 100

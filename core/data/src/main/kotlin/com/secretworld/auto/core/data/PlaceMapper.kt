@@ -20,15 +20,27 @@ import com.secretworld.auto.domain.VoiceLanguage
  */
 object PlaceMapper {
 
-    fun toDomain(dto: PlaceDto, language: VoiceLanguage): Place? {
+    /**
+     * Todas las de una respuesta. Juntas se ve qué es nombre y qué es coletilla:
+     * en «Caravaggio: La vocación» y «Caravaggio: El entierro», lo de delante se
+     * repite y no es el nombre de ninguna.
+     */
+    fun toDomain(dtos: List<PlaceDto>, language: VoiceLanguage): List<Place> {
+        val leads = dtos.mapNotNull { leadOf(it.name.unescaped())?.lowercase() }.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+        return dtos.mapNotNull { toDomain(it, language, leads) }
+    }
+
+    fun toDomain(dto: PlaceDto, language: VoiceLanguage, leads: Set<String> = emptySet()): Place? {
+        // Un plato típico está en el centro de la ciudad por poner algo: no es un sitio.
+        if (dto.type in NOT_PLACES) return null
         val lat = dto.address?.lat ?: return null
         val lon = dto.address.lon ?: return null
-        val city = dto.address.city?.name?.takeIf { it.isNotBlank() } ?: return null
+        val city = dto.address.city?.name?.takeIf { it.isNotBlank() }?.let { inLanguage(it.trim(), VoiceLanguage.fromTag(dto.languageCode) ?: language) } ?: return null
         val text = narrationTextOf(dto) ?: return null
 
         return Place(
             id = dto.oid.toString(),
-            name = dto.name.cleaned().ifBlank { return null },
+            name = dto.name.unescaped().cleaned(leads + namesOf(dto.address.city.name, city)).ifBlank { return null },
             position = Coordinates(lat, lon),
             narrationSeconds = estimateSeconds(text),
             languages = setOf(language),
@@ -48,11 +60,44 @@ object PlaceMapper {
      * **Es un apaño consciente**, no la solución.
      */
     fun narrationTextOf(dto: PlaceDto): String? {
-        val raw = dto.description?.takeIf { it.isNotBlank() }
-            ?: dto.historicalDescription?.takeIf { it.isNotBlank() }
-            ?: return null
-        return raw.stripMarkdown().firstSentences(MAX_CHARS).takeIf { it.length > MIN_CHARS }
+        // La descripción puede ser solo «este es un contenido de pago»: entonces, la histórica.
+        return listOfNotNull(dto.description, dto.historicalDescription).firstNotNullOfOrNull { raw ->
+            raw.unescaped().fromJson().replace(TAG, " ").replace(HEADING, "").stripMarkdown().firstSentences(MAX_CHARS).takeIf { it.length > MIN_CHARS }
+        }
     }
+
+    /**
+     * El catálogo dice las ciudades en italiano: «Londra» en una pantalla en español
+     * parece un error. Va en el idioma de la ficha, que es como la nombra su texto.
+     */
+    private fun inLanguage(city: String, language: VoiceLanguage): String = when (language) {
+        VoiceLanguage.SPANISH -> CITIES[city]?.first
+        VoiceLanguage.ENGLISH -> CITIES[city]?.second
+        else -> null
+    } ?: city
+
+    /** Algún texto se guardó como el JSON de quien lo escribió, a veces a medias: `{"title": …, "description": …}`. */
+    private fun String.fromJson(): String {
+        if (!trimStart().let { it.startsWith("{") || it.startsWith("```") }) return this
+        val text = JSON_TEXT.find(this)?.groupValues?.get(1) ?: return this
+        return text.replace("\\n", "\n").replace("\\\"", "\"").replace("\\/", "/")
+    }
+
+    /** La ciudad, en cualquiera de los idiomas en que puede ir delante del nombre. */
+    private fun namesOf(vararg city: String): Set<String> =
+        city.flatMap { name -> listOfNotNull(name, CITIES[name.trim()]?.first, CITIES[name.trim()]?.second) }.mapTo(HashSet()) { it.trim().lowercase() }
+
+    /** Los textos llegan con las entidades de HTML: «Fortnum &amp; Mason». */
+    private fun String.unescaped(): String {
+        var text = this
+        // Dos veces: hay «&amp;quot;».
+        repeat(2) { ENTITIES.forEach { (entity, char) -> text = text.replace(entity, char) } }
+        return text
+    }
+
+    /** Lo que va delante de «:» o «|», si va algo. */
+    private fun leadOf(name: String): String? =
+        SEPARATOR.find(name)?.takeIf { it.range.first > 0 }?.let { name.substring(0, it.range.first).trim() }
 
     /**
      * La foto **no se saca de `image_path`**: ese campo devuelve 404 en todo lo
@@ -85,23 +130,53 @@ object PlaceMapper {
      * pantalla de coche, mirada de reojo, eso no es un nombre: es un párrafo.
      * Se corta por el primer separador y se queda lo que un copiloto diría.
      */
-    private fun String.cleaned(): String {
-        var name = replace(Regex("\\s*[-–|]\\s*Secret World\\s*$", RegexOption.IGNORE_CASE), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        for (separator in listOf(" : ", ": ", " | ", " — ")) {
-            val head = name.substringBefore(separator)
-            if (head.length in MIN_NAME..name.length && head != name) {
-                name = head.trim()
-                break
+    private fun String.cleaned(leads: Set<String>): String {
+        var name = replace(BRAND, "").replace(Regex("\\s+"), " ").trim()
+        // «Londres: El Díptico de Wilton» es el díptico; «Big Ben: la campana más grande», el Big Ben.
+        while (true) {
+            val head = leadOf(name) ?: break
+            val tail = name.substring(SEPARATOR.find(name)!!.range.last + 1).trim()
+            if (head.lowercase() in leads && tail.length >= MIN_NAME) {
+                name = tail.replaceFirstChar { it.uppercase() }
+                continue
             }
+            if (head.length >= MIN_NAME) name = head
+            break
         }
+        // «El Palacio de Buckingham es el corazón de la monarquía»: hasta el verbo.
+        SENTENCE.find(name)?.takeIf { it.range.first >= MIN_NAME }?.let { name = name.substring(0, it.range.first) }
         // "Discover India Catalina" es la India Catalina: el reclamo sobra, y
         // dicho en voz alta suena a anuncio.
         LEADS.firstOrNull { name.startsWith(it, ignoreCase = true) && name.length > it.length + MIN_NAME }
             ?.let { name = name.substring(it.length).trim() }
-        return name.trimEnd(':', '-', '–', '|').trim()
+        return name.trimEnd(':', '-', '–', '|', '.', ',', ' ').trim()
+            // «"Lock & Co"» entero entre comillas, sin ellas; las de en medio se quedan.
+            .let { if (it.length > 2 && it.first() == '"' && it.indexOf('"', 1) == it.lastIndex) it.substring(1, it.lastIndex) else it }
     }
+
+    private val BRAND = Regex("\\s*[-–|]\\s*(Secret World|Mundo Secreto|Mondo Segreto)\\s*$", RegexOption.IGNORE_CASE)
+    private val SEPARATOR = Regex("\\s*[:|]\\s+|\\s+—\\s+")
+    private val SENTENCE = Regex(",? (es|è|is) (seguramente |probablemente )?(el|la|un|una|uno|los|las|il|lo|the|a|an|l['’]\\p{L}+) ", RegexOption.IGNORE_CASE)
+    private val JSON_TEXT = Regex("\"description\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)")
+    /** «### Historia y orígenes»: título de un apartado, no una frase. */
+    private val HEADING = Regex("(?m)^\\s*#{1,6}\\s.*$")
+    private val TAG = Regex("<[^>]+>")
+    private val ENTITIES = listOf(
+        "&amp;" to "&", "&quot;" to "\"", "&#39;" to "'", "&#039;" to "'", "&apos;" to "'", "&rsquo;" to "’", "&nbsp;" to " ", "&lt;" to "<", "&gt;" to ">",
+    )
+    /** Platos y productos típicos. */
+    private val NOT_PLACES = setOf(21, 22)
+
+    /** En español y en inglés. */
+    private val CITIES = mapOf(
+        "Londra" to ("Londres" to "London"), "London" to ("Londres" to "London"), "Parigi" to ("París" to "Paris"), "Paris" to ("París" to "Paris"),
+        "Roma" to ("Roma" to "Rome"), "Firenze" to ("Florencia" to "Florence"), "Venezia" to ("Venecia" to "Venice"), "Milano" to ("Milán" to "Milan"),
+        "Napoli" to ("Nápoles" to "Naples"), "Torino" to ("Turín" to "Turin"), "Genova" to ("Génova" to "Genoa"), "Bologna" to ("Bolonia" to "Bologna"),
+        "Città del Vaticano" to ("Ciudad del Vaticano" to "Vatican City"), "Lisbona" to ("Lisboa" to "Lisbon"), "Barcellona" to ("Barcelona" to "Barcelona"),
+        "Siviglia" to ("Sevilla" to "Seville"), "Granata" to ("Granada" to "Granada"), "Berlino" to ("Berlín" to "Berlin"), "Monaco di Baviera" to ("Múnich" to "Munich"),
+        "Praga" to ("Praga" to "Prague"), "Atene" to ("Atenas" to "Athens"), "Amsterdam" to ("Ámsterdam" to "Amsterdam"), "New York" to ("Nueva York" to "New York"),
+        "Edimburgo" to ("Edimburgo" to "Edinburgh"), "Dublino" to ("Dublín" to "Dublin"), "Bruxelles" to ("Bruselas" to "Brussels"),
+    )
 
     private val LEADS = listOf("Discover ", "Explore ", "Visit ", "Descubre ", "Descubra ", "Explora ", "Visita ", "Scopri ", "Esplora ")
 

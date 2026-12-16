@@ -7,9 +7,12 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.net.ConnectivityManager
+import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.edit
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -63,11 +66,13 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     private val language = VoiceLanguage.fromTag(Locale.getDefault().language) ?: VoiceLanguage.ENGLISH
     private val areas = NominatimAreas()
     private val catalogue = CatalogueRepository(
-        SecretWorldApi.create(DeviceIdentity.of(app)),
+        // El catálogo entero de una ciudad tarda más que lo de alrededor.
+        SecretWorldApi.create(DeviceIdentity.of(app), readSeconds = 30),
         // Desde casa interesa lo mejor de la ciudad, no lo que cae más cerca del centro.
         wikipedia = WikipediaPlaces(famous = true),
         cache = PlaceCache(app.filesDir),
         ownLanguageOnly = true,
+        everything = true,
     )
     private val meals = MealFinder(OsmPlaceSearch(areas, language))
     private val cities = CitySearch(app, language, areas)
@@ -202,8 +207,11 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         data object Offline : Around
         data object Nothing : Around
 
-        /** @param here si [center] es donde se está, y no el centro de una ciudad. */
-        data class Found(val center: Coordinates, val here: Boolean, val places: List<Place>, val at: Long) : Around
+        /**
+         * @param here si [center] es donde se está, y no el centro de una ciudad.
+         * @param more si falta lo de Secret World, que tarda más que Wikipedia.
+         */
+        data class Found(val center: Coordinates, val here: Boolean, val places: List<Place>, val more: Boolean, val at: Long) : Around
     }
 
     /** La ciudad que se mira en el mapa; `null`, donde se está. */
@@ -212,6 +220,19 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     var around by mutableStateOf<Around>(Around.Looking)
         private set
     private var sensing: Job? = null
+
+    private val prefs = app.getSharedPreferences("map", Application.MODE_PRIVATE)
+    /** Hasta qué distancia se mira en el mapa, en kilómetros. */
+    var radiusKm by mutableStateOf(prefs.getInt(RADIUS, DEFAULT_RADIUS_KM))
+        private set
+
+    fun reach(km: Int) {
+        if (km == radiusKm) return
+        radiusKm = km
+        prefs.edit { putInt(RADIUS, km) }
+        around = Around.Looking
+        explore(exploring)
+    }
 
     /** Si Android cerró la app por detrás, ya no se sabe de qué ciudad era el mapa: el de donde se está. */
     fun resumeExploring() {
@@ -230,19 +251,34 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
                 around = Around.NoLocation
                 return@launch
             }
-            val found = runCatching { catalogue.nearby(center, language = language) }.getOrNull()
-            val near = stopsOf(found, center)
-            val places = if (city == null) near else {
-                // De una ciudad, primero lo más conocido; de donde se está, lo más cercano.
-                val rank = found?.ranking.orEmpty().withIndex().associate { (index, id) -> id to index }
-                ItineraryDesigner.highlights(near, found?.ranking.orEmpty(), emptySet()).sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+            val km = radiusKm
+            val started = SystemClock.elapsedRealtime()
+            fun shown(found: CatalogueRepository.Result?): List<Place> = stopsOf(found, center, km).let { near ->
+                // De una ciudad, primero lo mejor; de donde se está, lo más cercano.
+                (if (city == null || found == null) near else bestFirst(near, found)).take(SHOWN)
             }
+            val found = runCatching {
+                catalogue.nearby(center, km, language) { early ->
+                    Log.i(TAG, "de momento, ${early.places.size} en ${SystemClock.elapsedRealtime() - started} ms")
+                    shown(early).takeIf { it.isNotEmpty() }?.let { around = Around.Found(center, city == null, it, more = true, System.currentTimeMillis()) }
+                }
+            }.getOrNull()
+            val places = shown(found)
+            Log.i(TAG, "todo, ${places.size} en ${SystemClock.elapsedRealtime() - started} ms")
             around = when {
-                places.isNotEmpty() -> Around.Found(center, city == null, places.take(SHOWN), System.currentTimeMillis())
+                places.isNotEmpty() -> Around.Found(center, city == null, places, more = false, System.currentTimeMillis())
                 connected() -> Around.Nothing
                 else -> Around.Offline
             }
         }
+    }
+
+    /** Una de lo más conocido y una de lo más visto en Secret World, por turnos; detrás, el resto. */
+    private fun bestFirst(near: List<Place>, found: CatalogueRepository.Result): List<Place> {
+        val own = found.editorial - found.ranking.toSet()
+        val order = (0 until maxOf(found.ranking.size, own.size)).flatMap { listOfNotNull(found.ranking.getOrNull(it), own.getOrNull(it)) }
+        val rank = order.withIndex().associate { (index, id) -> id to index }
+        return near.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
     }
 
     // ------------------------------------------------------------------ el nuevo
@@ -257,10 +293,11 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         status = Status.PLANNING
         planning?.cancel()
         planning = viewModelScope.launch {
-            val found = runCatching { catalogue.nearby(city.position, language = language) }.getOrNull()
-            // La ciudad se llama como la eligió: Wikipedia dice «Chelsea» o «Reino Unido» de lo que hay en Londres.
-            val around = stopsOf(found, city.position).map { if (it.isFromWikipedia && city.detail != null) it.copy(city = city.name) else it }
-            val places = ItineraryDesigner.highlights(around, found?.ranking.orEmpty(), wanted.interests)
+            // Sin salir de la ciudad.
+            val found = runCatching { catalogue.nearby(city.position, CITY_KM, language) }.getOrNull()
+            // La ciudad se llama como la eligió: de lo que hay en Londres se dice también «Chelsea» o «Reino Unido».
+            val around = stopsOf(found, city.position).map { if (city.detail != null) it.copy(city = city.name) else it }
+            val places = ItineraryDesigner.highlights(around, found?.ranking.orEmpty(), wanted.interests, found?.editorial.orEmpty())
             val request = ItineraryRequest(
                 minutes = wanted.hours?.times(60),
                 dayPart = DayPart.FULL_DAY.takeIf { wanted.hours == null },
@@ -367,8 +404,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     private suspend fun around(center: Coordinates): List<Place> =
         stopsOf(runCatching { catalogue.nearby(center, language = language) }.getOrNull(), center)
 
-    private fun stopsOf(found: CatalogueRepository.Result?, center: Coordinates): List<Place> =
-        found?.around(center).orEmpty()
+    private fun stopsOf(found: CatalogueRepository.Result?, center: Coordinates, km: Int = DEFAULT_RADIUS_KM): List<Place> =
+        found?.around(center, km * 1_000.0).orEmpty()
             // Como en el coche: se narra en su idioma, y la ciudad entera no es una parada.
             .filter { (it.contentLanguage == null || it.contentLanguage == language) && !PlaceKinds.isCityGuide(it) }
             .sortedBy { center.distanceTo(it.position) }
@@ -376,10 +413,17 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     private fun connected(): Boolean =
         getApplication<Application>().getSystemService(ConnectivityManager::class.java).activeNetwork != null
 
-    private companion object {
-        const val TYPING_MS = 350L
-        const val LOCATE_MS = 8_000L
-        const val FRESH_MS = 10 * 60_000L
-        const val SHOWN = 40
+    companion object {
+        /** Los mismos pasos que en la app de Secret World. */
+        val RADII_KM = listOf(1, 2, 3, 5, 10, 15, 25, 50, 100, 200, 300)
+        private const val DEFAULT_RADIUS_KM = 50
+        private const val TAG = "SWExplore"
+        private const val RADIUS = "radius_km"
+        /** Un recorrido no sale de la ciudad. */
+        private const val CITY_KM = 8
+        private const val TYPING_MS = 350L
+        private const val LOCATE_MS = 8_000L
+        private const val FRESH_MS = 10 * 60_000L
+        private const val SHOWN = 300
     }
 }

@@ -35,7 +35,7 @@ class PlaceMapperTest {
 
         assertNotNull(place)
         assertEquals("1", place.id)
-        assertEquals("Roma", place.city)
+        assertEquals("Rome", place.city)
         assertEquals(41.8902, place.position.latitude)
         assertTrue(place.hasNarrationIn(VoiceLanguage.ENGLISH))
     }
@@ -44,6 +44,40 @@ class PlaceMapperTest {
     fun `quita el sufijo de marca del nombre`() {
         val place = PlaceMapper.toDomain(dto(), VoiceLanguage.ENGLISH)
         assertEquals("Colosseum", place?.name)
+    }
+
+    @Test
+    fun `del nombre queda el del sitio`() {
+        val names = listOf(
+            "Londres: El Díptico de Wilton", "Big Ben: la campana más grande de la torre del reloj", "Fortnum &amp;amp; Mason",
+            "Roma| El puente más antiguo", "El Palacio de Buckingham es el corazón de la monarquía británica.", "Caravaggio: La vocación de San Mateo",
+            "Caravaggio: El entierro de Cristo", "Crepes : un clásico - Mundo Secreto", "Londres: La Biblioteca",
+            "&quot;Lock &amp; Co&quot; es la sombrerería más antigua", "El Palacio Spada y la &quot;Galería&quot;",
+        ).mapIndexed { i, name -> dto(oid = i.toLong(), name = name, city = if ("Roma" in name) "Roma" else "Londra") }
+        assertEquals(
+            listOf(
+                "El Díptico de Wilton", "Big Ben", "Fortnum & Mason", "El puente más antiguo", "El Palacio de Buckingham",
+                "La vocación de San Mateo", "El entierro de Cristo", "Crepes", "La Biblioteca",
+                "Lock & Co", "El Palacio Spada y la \"Galería\"",
+            ),
+            PlaceMapper.toDomain(names, VoiceLanguage.SPANISH).map { it.name },
+        )
+    }
+
+    @Test
+    fun `un plato tipico no es un sitio, y un aviso de pago no es un texto`() {
+        assertNull(PlaceMapper.toDomain(dto().copy(type = 22), VoiceLanguage.SPANISH))
+        val paid = dto(description = "este es un contenido de pago", historical = "&lt;p&gt;Una puerta de la muralla, levantada en el siglo III y rehecha muchas veces por los papas que vinieron después.&lt;/p&gt;")
+        assertTrue(PlaceMapper.toDomain(paid, VoiceLanguage.SPANISH)!!.summary!!.startsWith("Una puerta"))
+    }
+
+    @Test
+    fun `un texto guardado como JSON se lee igual, y sin los titulos de dentro`() {
+        val json = "{\n  \"title\": \"Big Ben: historia\",\n  \"description\": \"El **Big Ben** es \\\"más\\\" que una campana: es el símbolo de Londres y de su historia desde el siglo XIX.\\n\\n### Historia y orígenes\\nEmpieza en 1834.\"\n}"
+        assertEquals(
+            "El Big Ben es \"más\" que una campana: es el símbolo de Londres y de su historia desde el siglo XIX. Empieza en 1834.",
+            PlaceMapper.narrationTextOf(dto(description = json)),
+        )
     }
 
     @Test
