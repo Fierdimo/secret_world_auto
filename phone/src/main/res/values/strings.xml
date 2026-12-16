@@ -63,11 +63,6 @@
     <string name="home_line1">Travel</string>
     <string name="home_line2">beyond</string>
     <string name="home_line3">tourist lists.</string>
-    <string name="home_how">How shall we create your trip?</string>
-    <string name="home_proposed">We plan it</string>
-    <string name="home_proposed_detail">In seconds</string>
-    <string name="home_own">Your way</string>
-    <string name="home_own_detail">Stop by stop</string>
     <string name="home_destinations">Destinations</string>
     <string name="home_car">In the car</string>
     <string name="car_lead">Secret World</string>
@@ -76,6 +71,8 @@
     <string name="car_prepare">Get the car ready</string>
     <string name="trips_section">Itineraries</string>
     <string name="trips_detail">Create and save your trips</string>
+    <string name="trips_position">%1$d of %2$d</string>
+    <string name="trips_other_city">Another city</string>
     <string name="trips_hero">Plan your next adventure</string>
     <string name="destinations_detail">Cities to explore</string>
     <string name="near_title">Around you</string>

@@ -119,12 +119,9 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit) {
             path = ArrayList(path.dropLast(1))
         }
     }
-    // Si se va a crear eligiendo las paradas.
-    var own by rememberSaveable { mutableStateOf(false) }
-    val create = { city: City?, byHand: Boolean ->
+    val create = { city: City? ->
         model.begin()
         city?.let(model::pick)
-        own = byHand
         open(NEW)
     }
     val explore = { city: City? ->
@@ -176,17 +173,17 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit) {
                 SEARCH -> SearchPage(model, explore, back)
                 MAP -> {
                     LaunchedEffect(Unit) { model.resumeExploring() }
-                    ExploreMap(model, onCreate = { create(it, false) }, onBack = back)
+                    ExploreMap(model, onCreate = create, onBack = back)
                 }
                 TRIPS -> TripsPage(
                     trips, covers, tripsScroll,
                     kept = kept,
                     onShown = { kept = false },
-                    onNew = { create(null, it) },
+                    onNew = create,
                     onOpen = open,
                     onBack = back,
                 )
-                NEW -> NewTrip(model, own, stage, onDraft = { if (path.last() == NEW) swap(DRAFT) }, onBack = back)
+                NEW -> NewTrip(model, stage, onDraft = { if (path.last() == NEW) swap(DRAFT) }, onBack = back)
                 else -> {
                     val found = if (at == DRAFT) model.draft else trips.firstOrNull { it.id == at }
                     // Borrado, sigue a la vista mientras sale la pantalla.

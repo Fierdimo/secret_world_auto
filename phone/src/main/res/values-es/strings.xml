@@ -62,11 +62,6 @@
     <string name="home_line1">Viaja</string>
     <string name="home_line2">más allá</string>
     <string name="home_line3">de las listas turísticas.</string>
-    <string name="home_how">¿Cómo creamos tu viaje?</string>
-    <string name="home_proposed">Te lo proponemos</string>
-    <string name="home_proposed_detail">En segundos</string>
-    <string name="home_own">A tu manera</string>
-    <string name="home_own_detail">Parada a parada</string>
     <string name="home_destinations">Destinos</string>
     <string name="home_car">En el coche</string>
     <string name="car_lead">Secret World</string>
@@ -75,6 +70,8 @@
     <string name="car_prepare">Preparar el coche</string>
     <string name="trips_section">Itinerarios</string>
     <string name="trips_detail">Crea y guarda tus viajes</string>
+    <string name="trips_position">%1$d de %2$d</string>
+    <string name="trips_other_city">Otra ciudad</string>
     <string name="trips_hero">Planifica tu próxima aventura</string>
     <string name="destinations_detail">Ciudades para explorar</string>
     <string name="near_title">Cerca de ti</string>
