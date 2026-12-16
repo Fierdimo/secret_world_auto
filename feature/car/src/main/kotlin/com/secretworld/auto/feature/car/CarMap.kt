@@ -508,38 +508,10 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         loaded.getSourceAs<GeoJsonSource>(PINS)?.setGeoJson(FeatureCollection.fromFeatures(pins))
     }
 
-    /**
-     * Dónde se pinta cada sitio. Los que en pantalla se tapan (el mismo edificio,
-     * o dos muy cerca con el mapa lejos) se ponen en fila, uno al lado del otro y
-     * centrados donde estaban, para poder tocar cada uno. Se calcula con el mapa
-     * como está ahora; al acercarse se separan solos.
-     */
+    /** Dónde se pinta cada sitio, sin que se tapen: ver [PinSpread]. */
     private fun spread(ready: MapLibreMap, pins: List<Pin>): List<Pair<Pin, LatLng>> {
-        val projection = ready.projection
-        val points = pins.map { projection.toScreenLocation(it.place.position.latLng()) }
         val step = pins.maxOfOrNull { diameterOf(it) }?.plus(px(SPREAD_GAP_DP)) ?: return emptyList()
-        val groups = mutableListOf<MutableList<Int>>()
-        pins.indices.forEach { i ->
-            val near = groups.firstOrNull { group ->
-                group.any { kotlin.math.hypot(points[it].x - points[i].x, points[it].y - points[i].y) < step }
-            }
-            if (near != null) near += i else groups += mutableListOf(i)
-        }
-        val at = arrayOfNulls<LatLng>(pins.size)
-        groups.forEach { group ->
-            if (group.size == 1) {
-                at[group[0]] = pins[group[0]].place.position.latLng()
-                return@forEach
-            }
-            val cx = group.map { points[it].x }.average().toFloat()
-            val cy = group.map { points[it].y }.average().toFloat()
-            // De izquierda a derecha como están de verdad; si coinciden, en su orden.
-            group.sortedWith(compareBy({ points[it].x }, { it })).forEachIndexed { k, i ->
-                val x = cx + (k - (group.size - 1) / 2f) * step
-                at[i] = projection.fromScreenLocation(android.graphics.PointF(x, cy))
-            }
-        }
-        return pins.mapIndexed { i, pin -> pin to (at[i] ?: pin.place.position.latLng()) }
+        return pins.zip(PinSpread.place(ready.projection, pins.map { it.place.position }, step))
     }
 
     /**

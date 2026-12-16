@@ -2,10 +2,13 @@ package com.secretworld.auto.phone
 
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -64,8 +67,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -76,10 +81,10 @@ import com.secretworld.auto.domain.ItineraryDesigner
 import com.secretworld.auto.domain.ItineraryProposal
 import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.SavedItinerary
+import com.secretworld.auto.feature.car.R as CarR
 import com.secretworld.auto.feature.car.shortDuration
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
-import com.secretworld.auto.feature.car.R as CarR
 
 /**
  * Dentro: la foto a todo lo ancho y, debajo, el sendero de parada en parada. Se
@@ -109,6 +114,9 @@ internal fun TripDetail(
     var deleting by rememberSaveable { mutableStateOf(false) }
     var timing by rememberSaveable { mutableStateOf(false) }
     var entered by rememberSaveable { mutableStateOf(false) }
+    var mapOpen by rememberSaveable { mutableStateOf(false) }
+    // El guardado, no el que se arrastra: la ruta se pide al soltar.
+    val scene = rememberTripScene(trip.proposal, model)
     val aperture = remember { Animatable(if (entered) OPEN else if (draft) PEEKING else CLOSED) }
     LaunchedEffect(Unit) {
         aperture.animateTo(OPEN, tween(if (draft) 620 else 900, easing = FastOutSlowInEasing))
@@ -124,13 +132,21 @@ internal fun TripDetail(
     }
     val leave = { if (draft && plan.stops.isNotEmpty()) deleting = true else onBack() }
     BackHandler(onBack = leave)
+    // Con la cerradura ya abierta, que cargar el mapa no la frene. Aquí, y no en la lista: al subirla no se pierde.
+    val map = if (entered && scene.pins.isNotEmpty()) {
+        val room = with(LocalDensity.current) { MapRoom(0, 0, 34.dp.roundToPx()) }
+        rememberPinMap(scene, null, room, null)
+    } else {
+        null
+    }
     // Lo de debajo entra de uno en uno mientras se abre.
     fun Modifier.entering(order: Int) = graphicsLayer {
         val t = ((aperture.value - PEEKING) * 1.6f - order * 0.12f).coerceIn(0f, 1f)
         alpha = t
         translationY = (1f - t) * 28.dp.toPx()
     }
-    Box(Modifier.fillMaxSize()) {
+    // Con el mapa encima, lo de debajo no se lee en voz alta.
+    Box(Modifier.fillMaxSize().then(if (mapOpen) Modifier.clearAndSetSemantics {} else Modifier)) {
         LazyColumn(
             Modifier.fillMaxSize(),
             scroll,
@@ -167,6 +183,11 @@ internal fun TripDetail(
                         )
                         if (plan.stops.isNotEmpty()) Text(summary(plan), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     }
+                }
+            }
+            if (scene.pins.isNotEmpty()) {
+                item(key = "mapa") {
+                    TripMapCard(map, Modifier.entering(0).widthIn(max = MAX_WIDTH).padding(start = 24.dp, end = 24.dp, top = 12.dp)) { mapOpen = true }
                 }
             }
             item(key = "inicio") {
@@ -252,6 +273,9 @@ internal fun TripDetail(
                 }
             }
         }
+    }
+    AnimatedVisibility(mapOpen, enter = fadeIn(tween(260)), exit = fadeOut(tween(160))) {
+        TripMap(trip.proposal, scene) { mapOpen = false }
     }
     if (deleting) {
         AlertDialog(

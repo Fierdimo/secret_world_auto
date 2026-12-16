@@ -72,6 +72,7 @@
     <string name="trips_detail">Crea y guarda tus viajes</string>
     <string name="trips_position">%1$d de %2$d</string>
     <string name="trips_other_city">Otra ciudad</string>
+    <string name="trips_map">Ver la ruta en el mapa</string>
     <string name="trips_hero">Planifica tu próxima aventura</string>
     <string name="destinations_detail">Ciudades para explorar</string>
     <string name="near_title">Cerca de ti</string>

@@ -20,6 +20,7 @@ import com.secretworld.auto.core.data.DeviceIdentity
 import com.secretworld.auto.core.data.MealFinder
 import com.secretworld.auto.core.data.NominatimAreas
 import com.secretworld.auto.core.data.OsmPlaceSearch
+import com.secretworld.auto.core.data.OsmRouter
 import com.secretworld.auto.core.data.PlaceCache
 import com.secretworld.auto.core.data.SavedItineraries
 import com.secretworld.auto.core.data.SecretWorldApi
@@ -36,13 +37,16 @@ import com.secretworld.auto.domain.PlaceKinds
 import com.secretworld.auto.domain.SavedItinerary
 import com.secretworld.auto.domain.TravellerProfile
 import com.secretworld.auto.domain.VoiceLanguage
+import java.util.Locale
+import kotlin.coroutines.resume
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Locale
-import kotlin.coroutines.resume
 
 /** El id del que se está creando, hasta que se guarda. */
 internal const val DRAFT = "draft"
@@ -68,6 +72,27 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     private val meals = MealFinder(OsmPlaceSearch(areas, language))
     private val cities = CitySearch(app, language, areas)
     private val profiles = TravellerProfiles(app)
+
+    // ------------------------------------------------------------------ la ruta
+
+    /** Por dónde se va de una parada a otra. @param byStreets si no, algún tramo va en línea recta porque no hubo red. */
+    class Road(val points: List<Coordinates>, val byStreets: Boolean)
+
+    private val router = OsmRouter()
+    /** Los tramos ya pedidos: cambiar una parada solo pide los suyos. */
+    private val legs = HashMap<Pair<Coordinates, Coordinates>, List<Coordinates>>()
+
+    /** La ruta por calles, en orden, como en el coche. */
+    suspend fun road(stops: List<Place>): Road = coroutineScope {
+        val parts = stops.zipWithNext { from, to ->
+            async {
+                val key = from.position to to.position
+                legs[key] ?: router.route(from.position, to)?.points?.also { legs[key] = it }
+            }
+        }.awaitAll()
+        val points = parts.flatMapIndexed { index, part -> part ?: listOf(stops[index].position, stops[index + 1].position) }
+        Road(points, byStreets = null !in parts)
+    }
 
     // ------------------------------------------------------------------ lo que se pide
 
