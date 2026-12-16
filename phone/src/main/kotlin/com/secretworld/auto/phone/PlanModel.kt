@@ -209,9 +209,20 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
 
         /**
          * @param here si [center] es donde se está, y no el centro de una ciudad.
+         * @param km hasta dónde se ha mirado.
+         * @param places del más cercano a [center] al más lejano.
+         * @param best los mismos, del más conocido al menos: sus puestos en [places].
          * @param more si falta lo de Secret World, que tarda más que Wikipedia.
          */
-        data class Found(val center: Coordinates, val here: Boolean, val places: List<Place>, val more: Boolean, val at: Long) : Around
+        data class Found(
+            val center: Coordinates,
+            val here: Boolean,
+            val km: Int,
+            val places: List<Place>,
+            val best: List<Int>,
+            val more: Boolean,
+            val at: Long,
+        ) : Around
     }
 
     /** La ciudad que se mira en el mapa; `null`, donde se está. */
@@ -253,20 +264,26 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
             }
             val km = radiusKm
             val started = SystemClock.elapsedRealtime()
-            fun shown(found: CatalogueRepository.Result?): List<Place> = stopsOf(found, center, km).let { near ->
-                // De una ciudad, primero lo mejor; de donde se está, lo más cercano.
-                (if (city == null || found == null) near else bestFirst(near, found)).take(SHOWN)
+            fun shown(found: CatalogueRepository.Result?, more: Boolean): Around.Found? {
+                val near = stopsOf(found, center, km)
+                if (found == null || near.isEmpty()) return null
+                // Si no caben todos, los mejores; en la lista, siempre por distancia.
+                val best = bestFirst(near, found).take(SHOWN)
+                val kept = best.map { it.id }.toSet()
+                val places = near.filter { it.id in kept }
+                val at = places.withIndex().associate { (index, place) -> place.id to index }
+                return Around.Found(center, city == null, km, places, best.map { at.getValue(it.id) }, more, System.currentTimeMillis())
             }
             val found = runCatching {
                 catalogue.nearby(center, km, language) { early ->
                     Log.i(TAG, "de momento, ${early.places.size} en ${SystemClock.elapsedRealtime() - started} ms")
-                    shown(early).takeIf { it.isNotEmpty() }?.let { around = Around.Found(center, city == null, it, more = true, System.currentTimeMillis()) }
+                    shown(early, more = true)?.let { around = it }
                 }
             }.getOrNull()
-            val places = shown(found)
-            Log.i(TAG, "todo, ${places.size} en ${SystemClock.elapsedRealtime() - started} ms")
+            val all = shown(found, more = false)
+            Log.i(TAG, "todo, ${all?.places?.size ?: 0} en ${SystemClock.elapsedRealtime() - started} ms")
             around = when {
-                places.isNotEmpty() -> Around.Found(center, city == null, places, more = false, System.currentTimeMillis())
+                all != null -> all
                 connected() -> Around.Nothing
                 else -> Around.Offline
             }

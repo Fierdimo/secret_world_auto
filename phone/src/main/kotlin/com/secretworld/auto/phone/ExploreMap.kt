@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,12 +46,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -81,12 +82,14 @@ import com.secretworld.auto.domain.Place
 import com.secretworld.auto.feature.car.distanceText
 import kotlin.math.abs
 import kotlin.math.min
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
- * Lo que hay cerca, o en una ciudad, en el mapa: cada lugar con su foto en un
- * círculo, como en el coche, y abajo su ficha. Pasar de ficha mueve el mapa, y
- * tocar una foto trae su ficha. De ahí mismo se crea un itinerario.
+ * Lo que hay cerca, o en una ciudad, en el mapa: se llega viendo toda la
+ * distancia elegida, cada lugar con su foto en un círculo, como en el coche, y
+ * juntos los que se taparían. Abajo, sus fichas, de la más cercana a la más
+ * lejana. Tocar una foto trae su ficha; un grupo, lo acerca.
  */
 @Composable
 internal fun ExploreMap(model: PlanModel, onCreate: (City) -> Unit, onBack: () -> Unit) {
@@ -211,19 +214,24 @@ private fun Waiting(now: PlanModel.Around, retry: () -> Unit) {
 @Composable
 private fun Found(found: PlanModel.Around.Found) {
     val places = found.places
-    val pager = rememberPagerState { places.size }
+    // Al llegar más sitios cambian los puestos: si ya ha elegido uno, sigue en él; si no, en el más cercano.
+    var chosen by rememberSaveable { mutableStateOf<String?>(null) }
+    val pager = remember(places) { PagerState(places.indexOfFirst { it.id == chosen }.coerceAtLeast(0)) { places.size } }
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.targetPage }.drop(1).collect { chosen = places.getOrNull(it)?.id }
+    }
     val scope = rememberCoroutineScope()
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER + 40.dp
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + CARD_HEIGHT + 24.dp
     val me = found.center.takeIf { found.here }
-    val scene = remember(found) { MapScene(places.map { MapPin(it) }, me, center = found.center) }
+    val scene = remember(found) { MapScene(places.map { MapPin(it) }, me, area = MapArea(found.center, found.km, found.best)) }
     Box(Modifier.fillMaxSize()) {
         PlacesMap(
             scene,
             selected = pager.targetPage.coerceIn(places.indices),
-            room = with(density) { MapRoom(top.roundToPx(), bottom.roundToPx(), 40.dp.roundToPx()) },
+            room = with(density) { MapRoom(top.roundToPx(), bottom.roundToPx(), 16.dp.roundToPx()) },
             onSelect = { scope.launch { pager.reach(it) } },
             Modifier.fillMaxSize(),
         )
@@ -231,7 +239,8 @@ private fun Found(found: PlanModel.Around.Found) {
             MapCredit(Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 6.dp))
             HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 20.dp), pageSpacing = 12.dp, key = { places[it].id }) { page ->
                 val place = places[page]
-                PlaceCard(place, me?.let { distanceText(it.distanceTo(place.position)) }) { opened = place.id }
+                val away = distanceText(found.center.distanceTo(place.position))
+                PlaceCard(place, if (found.here) away else stringResource(R.string.near_from_center, away)) { opened = place.id }
             }
         }
     }

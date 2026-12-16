@@ -81,6 +81,7 @@
     <string name="near_looking">Looking for places…</string>
     <string name="near_none">There are no places around here.</string>
     <string name="near_reach">Maximum distance</string>
+    <string name="near_from_center">%s from the centre</string>
     <string name="near_directions">Directions</string>
     <string name="place_wikipedia">Text from Wikipedia · CC BY-SA</string>
     <string name="city_london">London</string>
