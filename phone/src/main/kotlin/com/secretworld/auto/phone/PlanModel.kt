@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Application
 import android.content.pm.PackageManager
+import android.location.Location
 import android.location.LocationManager
 import android.net.ConnectivityManager
 import androidx.compose.runtime.getValue
@@ -147,17 +148,52 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         val providers = manager.getProviders(true)
         val last = providers.mapNotNull { runCatching { manager.getLastKnownLocation(it) }.getOrNull() }.maxByOrNull { it.time }
         if (last != null && System.currentTimeMillis() - last.time < FRESH_MS) return Coordinates(last.latitude, last.longitude)
-        val provider = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER).firstOrNull(providers::contains)
-        val now = provider?.let {
+        // La red contesta antes; si no sabe, el GPS.
+        val now: Location? = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.GPS_PROVIDER).filter(providers::contains).firstNotNullOfOrNull { provider ->
             withTimeoutOrNull(LOCATE_MS) {
-                suspendCancellableCoroutine { waiting ->
+                suspendCancellableCoroutine<Location?> { waiting ->
                     runCatching {
-                        LocationManagerCompat.getCurrentLocation(manager, it, null as android.os.CancellationSignal?, app.mainExecutor) { fix -> if (waiting.isActive) waiting.resume(fix) }
+                        LocationManagerCompat.getCurrentLocation(manager, provider, null as android.os.CancellationSignal?, app.mainExecutor) { fix -> if (waiting.isActive) waiting.resume(fix) }
                     }.onFailure { if (waiting.isActive) waiting.resume(null) }
                 }
             }
         }
         return (now ?: last)?.let { Coordinates(it.latitude, it.longitude) }
+    }
+
+    // ------------------------------------------------------------------ cerca de ti
+
+    /** Lo que hay alrededor de donde se está, del más cercano al más lejano. */
+    sealed interface Nearby {
+        data object Looking : Nearby
+        data object NoLocation : Nearby
+        data object Offline : Nearby
+        data object Nothing : Nearby
+        data class Found(val me: Coordinates, val places: List<Place>, val at: Long) : Nearby
+    }
+
+    var nearby by mutableStateOf<Nearby>(Nearby.Looking)
+        private set
+    private var sensing: Job? = null
+
+    fun lookNearMe() {
+        // Volver al mapa poco después lo encuentra como estaba.
+        (nearby as? Nearby.Found)?.let { if (System.currentTimeMillis() - it.at < FRESH_MS) return }
+        sensing?.cancel()
+        nearby = Nearby.Looking
+        sensing = viewModelScope.launch {
+            val me = locate()
+            if (me == null) {
+                nearby = Nearby.NoLocation
+                return@launch
+            }
+            val places = around(me).take(NEARBY)
+            nearby = when {
+                places.isNotEmpty() -> Nearby.Found(me, places, System.currentTimeMillis())
+                connected() -> Nearby.Nothing
+                else -> Nearby.Offline
+            }
+        }
     }
 
     // ------------------------------------------------------------------ el nuevo
@@ -295,5 +331,6 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         const val TYPING_MS = 350L
         const val LOCATE_MS = 8_000L
         const val FRESH_MS = 10 * 60_000L
+        const val NEARBY = 40
     }
 }

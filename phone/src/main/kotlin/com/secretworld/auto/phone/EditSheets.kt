@@ -84,6 +84,7 @@ internal fun StopSheet(
             stop.summary?.takeIf { it.isNotBlank() }?.let {
                 Text(it.trim(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 5, overflow = TextOverflow.Ellipsis)
             }
+            WikipediaCredit(stop)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.edit_stay), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 // De cuarto en cuarto de hora, y en cuartos redondos.
@@ -202,7 +203,7 @@ internal fun AddSheet(model: PlanModel, plan: ItineraryProposal, onToggle: (Plac
                     else -> Text(stringResource(R.string.edit_none), Modifier.padding(48.dp), style = MaterialTheme.typography.bodyLarge)
                 }
             }
-            Button(onDismiss, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).heightIn(min = 56.dp)) {
+            Button(onDismiss, Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).heightIn(min = 50.dp)) {
                 Text(stringResource(R.string.edit_done), style = MaterialTheme.typography.titleMedium)
             }
         }

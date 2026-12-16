@@ -67,7 +67,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.secretworld.auto.feature.voice.Gemma4Download
@@ -276,7 +275,7 @@ internal fun modelStatus(state: ModelDownload.State): String = when (state.kind)
 }
 
 @Composable
-private fun Check(done: Boolean, name: String, status: String) {
+internal fun Check(done: Boolean, name: String, status: String) {
     Row(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
@@ -313,8 +312,7 @@ private fun StepPage(
                 Text(
                     title,
                     Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.headlineLarge,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(14.dp))
@@ -327,7 +325,7 @@ private fun StepPage(
                 extra()
             }
         }
-        Button(onClick = primary.second, Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+        Button(onClick = primary.second, Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
             Text(primary.first, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         }
         // El hueco se queda aunque no haya segundo botón: el primero no salta de sitio.

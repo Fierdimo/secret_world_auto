@@ -165,7 +165,7 @@ internal fun TripDetail(
                             style = MaterialTheme.typography.displaySmall,
                             color = MaterialTheme.colorScheme.onBackground,
                         )
-                        if (plan.stops.isNotEmpty()) Text(summary(plan), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        if (plan.stops.isNotEmpty()) Text(summary(plan), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -222,7 +222,7 @@ internal fun TripDetail(
                     .padding(start = 24.dp, end = 24.dp, top = 32.dp, bottom = 12.dp),
                 Alignment.Center,
             ) {
-                Button(onKeep, Modifier.widthIn(max = MAX_WIDTH).fillMaxWidth().heightIn(min = 56.dp)) {
+                Button(onKeep, Modifier.widthIn(max = MAX_WIDTH).fillMaxWidth().heightIn(min = 50.dp)) {
                     Text(stringResource(R.string.edit_save), style = MaterialTheme.typography.titleMedium)
                 }
             }
@@ -433,7 +433,7 @@ private fun TrailRow(
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-            Text(times, style = MaterialTheme.typography.bodyLarge, color = color)
+            Text(times, style = MaterialTheme.typography.titleSmall, color = color)
             detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         // Con TalkBack se mueve desde la ficha de la parada, que tiene botones.

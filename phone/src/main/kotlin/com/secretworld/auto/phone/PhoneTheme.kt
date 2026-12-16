@@ -4,10 +4,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 /** El dorado del icono, sobre fondo oscuro. */
 internal val Gold = Color(0xFFE8B04B)
@@ -17,6 +18,9 @@ internal val Patina = Color(0xFF7FB0A5)
 
 /** El negro cálido del icono. */
 internal val Night = Color(0xFF0D0B07)
+
+/** El dorado macizo de la app de Secret World, con su brillo. */
+internal val GoldFill = Brush.linearGradient(listOf(Color(0xFFDDB143), Color(0xFFFFE084), Color(0xFFDFAF3E)))
 
 /**
  * Los colores del icono: dorado sobre un negro cálido. Siempre de noche, también
@@ -47,17 +51,27 @@ private val Colors = darkColorScheme(
     outlineVariant = Color(0xFF4A4230),
 )
 
-/** Romana de inscripción, como la letra grabada en los monumentos: para los nombres y los títulos. */
-private val Carved = FontFamily(Font(R.font.marcellus))
-
+/**
+ * La letra del propio teléfono, como la app de Secret World: títulos muy gruesos
+ * y tamaños de móvil. Se lee entre 13 y 16, y ningún título pasa de 26.
+ */
 private val Type = Typography().run {
-    fun TextStyle.carved() = copy(fontFamily = Carved)
+    fun TextStyle.sized(size: Int, line: Int, weight: FontWeight) =
+        copy(fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = 0.sp)
     copy(
-        displaySmall = displaySmall.carved(),
-        headlineLarge = headlineLarge.carved(),
-        headlineMedium = headlineMedium.carved(),
-        headlineSmall = headlineSmall.carved(),
-        titleLarge = titleLarge.carved(),
+        displaySmall = displaySmall.sized(26, 32, FontWeight.ExtraBold),
+        headlineLarge = headlineLarge.sized(24, 30, FontWeight.ExtraBold),
+        headlineMedium = headlineMedium.sized(22, 28, FontWeight.ExtraBold),
+        headlineSmall = headlineSmall.sized(18, 24, FontWeight.ExtraBold),
+        titleLarge = titleLarge.sized(16, 22, FontWeight.Bold),
+        titleMedium = titleMedium.sized(15, 20, FontWeight.Bold),
+        titleSmall = titleSmall.sized(14, 20, FontWeight.Bold),
+        bodyLarge = bodyLarge.sized(15, 22, FontWeight.Normal),
+        bodyMedium = bodyMedium.sized(13, 18, FontWeight.Normal),
+        bodySmall = bodySmall.sized(12, 16, FontWeight.Normal),
+        labelLarge = labelLarge.sized(14, 20, FontWeight.Bold),
+        labelMedium = labelMedium.sized(12, 16, FontWeight.SemiBold),
+        labelSmall = labelSmall.sized(11, 16, FontWeight.SemiBold),
     )
 }
 

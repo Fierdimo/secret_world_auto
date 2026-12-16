@@ -69,9 +69,11 @@ import com.secretworld.auto.feature.car.R as CarR
  * Un viaje nuevo: a dónde, cuánto tiempo y qué apetece. Lo propone Secret World
  * o se eligen las paradas a mano; las dos cosas acaban en el mismo sendero, que
  * se puede cambiar antes de guardarlo.
+ *
+ * @param own se viene a elegirlas: solo hace falta la ciudad y la hora.
  */
 @Composable
-internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onBack: () -> Unit) {
+internal fun NewTrip(model: PlanModel, own: Boolean, stage: Dp, onDraft: () -> Unit, onBack: () -> Unit) {
     LaunchedEffect(model.draft) { if (model.draft != null) onDraft() }
     if (model.status == PlanModel.Status.PLANNING) {
         BackHandler { model.cancel() }
@@ -104,13 +106,13 @@ internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onBack: (
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
             Question(R.string.new_where) { Where(model) }
-            Question(CarR.string.car_how_long) {
+            if (!own) Question(CarR.string.car_how_long) {
                 HOURS.forEach { hours ->
                     Choice(pluralStringResource(CarR.plurals.car_hours, hours, hours), form.hours == hours) { model.change(form.copy(hours = hours)) }
                 }
                 Choice(stringResource(CarR.string.car_all_day), form.hours == null) { model.change(form.copy(hours = null)) }
             }
-            Question(CarR.string.car_what_you_like) {
+            if (!own) Question(CarR.string.car_what_you_like) {
                 Choice(stringResource(CarR.string.car_like_all), form.interests.isEmpty()) { model.change(form.copy(interests = emptySet())) }
                 Interest.entries.forEach { interest ->
                     val on = interest in form.interests
@@ -141,10 +143,10 @@ internal fun NewTrip(model: PlanModel, stage: Dp, onDraft: () -> Unit, onBack: (
                     textAlign = TextAlign.Center,
                 )
             }
-            Button(model::propose, Modifier.fillMaxWidth().heightIn(min = 56.dp), enabled = form.city != null) {
-                Text(stringResource(R.string.new_propose), style = MaterialTheme.typography.titleMedium)
+            Button(if (own) model::byHand else model::propose, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = form.city != null) {
+                Text(stringResource(if (own) R.string.new_by_hand else R.string.new_propose), style = MaterialTheme.typography.titleMedium)
             }
-            TextButton(model::byHand, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = form.city != null) {
+            if (!own) TextButton(model::byHand, Modifier.fillMaxWidth().heightIn(min = 48.dp), enabled = form.city != null) {
                 Text(stringResource(R.string.new_by_hand), style = MaterialTheme.typography.titleMedium)
             }
         }
@@ -175,7 +177,7 @@ private fun Where(model: PlanModel) {
             trailingIcon = if (form.city == null) null else ({ Icon(painterResource(R.drawable.ic_done), contentDescription = null, tint = Gold) }),
             singleLine = true,
             shape = RoundedCornerShape(20.dp),
-            textStyle = MaterialTheme.typography.titleLarge,
+            textStyle = MaterialTheme.typography.bodyLarge,
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions {
                 model.suggestions.firstOrNull()?.let(model::pick)
@@ -217,7 +219,7 @@ private fun Question(title: Int, answers: @Composable () -> Unit) {
             style = MaterialTheme.typography.headlineSmall,
             color = MaterialTheme.colorScheme.onBackground,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { answers() }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(0.dp)) { answers() }
     }
 }
 
@@ -226,8 +228,9 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     FilterChip(
         selected = selected,
         onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.bodyLarge) },
-        modifier = Modifier.heightIn(min = 48.dp),
+        label = { Text(label, style = MaterialTheme.typography.titleSmall) },
+        // Se ve de 40; para el dedo, Material le deja 48.
+        modifier = Modifier.heightIn(min = 40.dp),
         shape = CircleShape,
         colors = FilterChipDefaults.filterChipColors(
             labelColor = MaterialTheme.colorScheme.onBackground,

@@ -131,7 +131,10 @@ internal fun IconTile(@DrawableRes icon: Int, modifier: Modifier) {
 
 @Composable
 internal fun summary(plan: ItineraryProposal): String =
-    pluralStringResource(CarR.plurals.car_stops, plan.stops.size, plan.stops.size) + " · " + shortDuration(plan.minutes)
+    stopCount(plan) + " · " + shortDuration(plan.minutes)
+
+@Composable
+internal fun stopCount(plan: ItineraryProposal): String = pluralStringResource(CarR.plurals.car_stops, plan.stops.size, plan.stops.size)
 
 /** La ciudad del viaje: la de la mayoría de sus paradas. */
 internal fun cityOf(plan: ItineraryProposal): String? =
@@ -142,7 +145,15 @@ internal fun cityOf(plan: ItineraryProposal): String? =
 /** Sobre el nombre de la primera parada. */
 @Composable
 internal fun CityName(plan: ItineraryProposal) {
-    Text(cityOf(plan) ?: return, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(cityOf(plan) ?: return, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Lo de Wikipedia es CC BY-SA: donde se lee su texto, se dice. */
+@Composable
+internal fun WikipediaCredit(place: Place) {
+    if (place.isFromWikipedia && !place.summary.isNullOrBlank()) {
+        Text(stringResource(R.string.place_wikipedia), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.outline)
+    }
 }
 
 /** La hora, como la enseña el teléfono: con 12 o con 24 horas. */
@@ -163,7 +174,6 @@ internal const val STAGE_PHOTO_PX = 1600
 /** Lo que ocupa la cerradura, del alto de la pantalla. */
 internal const val STAGE = 0.48f
 internal val HEADER = 64.dp
-internal val POSITION = 40.dp
 internal val MEDAL = 80.dp
 internal const val ROW_PHOTO_PX = 256
 

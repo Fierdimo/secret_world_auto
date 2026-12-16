@@ -69,4 +69,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     // Arrastrar las paradas para cambiarlas de orden.
     implementation(libs.reorderable)
+    // El mapa de lo que hay cerca: OpenStreetMap, como en el coche.
+    implementation(libs.maplibre)
 }

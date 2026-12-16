@@ -85,7 +85,7 @@ class PhoneActivity : ComponentActivity() {
                         },
                     )
                 } else {
-                    Home(plans, permitted = permits.complete, onAllow = { steps = missingPermits(permits).map { it.name } })
+                    Home(plans, permits, onAllow = { steps = missingPermits(permits).map { it.name } })
                 }
             }
         }

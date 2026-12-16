@@ -48,7 +48,6 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
-import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
@@ -360,7 +359,7 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
             loaded.layers.filterIsInstance<SymbolLayer>()
                 .filter { it.id.contains("poi", ignoreCase = true) }
                 .forEach { loaded.removeLayer(it) }
-            if (night) brightenStreets(loaded)
+            if (night) NightMap.brighten(loaded)
             loaded.addSource(GeoJsonSource(ROUTE))
             loaded.addSource(GeoJsonSource(PINS))
             loaded.addSource(GeoJsonSource(ME))
@@ -481,19 +480,6 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         )
         placePins()
         frame(ready, now)
-    }
-
-    /**
-     * El estilo oscuro de OpenFreeMap deja calles y agua casi del color del fondo y
-     * de noche no hay quien se sitúe: las calles se aclaran un poco y el agua se
-     * vuelve azul oscuro, sin perder lo oscuro.
-     */
-    private fun brightenStreets(loaded: Style) {
-        NIGHT_STREETS.forEach { (id, color) ->
-            loaded.getLayerAs<LineLayer>(id)?.setProperties(PropertyFactory.lineColor(color))
-        }
-        loaded.getLayerAs<FillLayer>("water")?.setProperties(PropertyFactory.fillColor(NIGHT_WATER))
-        loaded.getLayerAs<LineLayer>("waterway")?.setProperties(PropertyFactory.lineColor(NIGHT_WATER))
     }
 
     /** Los círculos de los sitios, cada uno donde se ve (ver [spread]). */
@@ -765,18 +751,6 @@ internal class CarMap(private val carContext: CarContext, private val images: Ca
         val GOLD_NIGHT = Color.rgb(0xE8, 0xB0, 0x4B)
         val GOLD_DAY = Color.rgb(0xB8, 0x82, 0x1E)
         val ME_BLUE = Color.rgb(0x1A, 0x73, 0xE8)
-        val NIGHT_WATER = Color.rgb(0x12, 0x22, 0x38)
-        /** Las capas de calles del estilo oscuro y su color más claro: más claras cuanto más importantes. */
-        val NIGHT_STREETS = mapOf(
-            "highway_path" to Color.rgb(0x2C, 0x2E, 0x31),
-            "highway_minor" to Color.rgb(0x38, 0x3B, 0x40),
-            "highway_major_subtle" to Color.rgb(0x38, 0x3B, 0x40),
-            "highway_major_casing" to Color.rgb(0x26, 0x28, 0x2B),
-            "highway_major_inner" to Color.rgb(0x4A, 0x4E, 0x55),
-            "highway_motorway_subtle" to Color.rgb(0x38, 0x3B, 0x40),
-            "highway_motorway_casing" to Color.rgb(0x2A, 0x2C, 0x30),
-            "highway_motorway_inner" to Color.rgb(0x5A, 0x5F, 0x67),
-        )
         // El fondo de los estilos de OpenFreeMap, para mientras cargan.
         val GROUND_DAY = Color.rgb(0xF2, 0xEF, 0xE9)
         val GROUND_NIGHT = Color.rgb(0x1C, 0x1C, 0x1C)
