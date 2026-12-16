@@ -364,13 +364,25 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Se están buscando otros. */
+    var renewing by mutableStateOf(false)
+        private set
+
     /** Otros, en lugar de los que se ven. */
     fun suggestMore() {
         val city = form.city ?: return
         if (planning?.isActive == true) return
+        renewing = true
         planning = viewModelScope.launch {
-            val (_, made) = make(city)
-            if (made.isEmpty()) exhausted = true else options = Options((options?.round ?: 0) + 1, made)
+            try {
+                val started = SystemClock.elapsedRealtime()
+                val (_, made) = make(city)
+                // Con todo ya en el teléfono sale al instante: que dé tiempo a ver que son otros.
+                delay(RENEWING_MS - (SystemClock.elapsedRealtime() - started))
+                if (made.isEmpty()) exhausted = true else options = Options((options?.round ?: 0) + 1, made)
+            } finally {
+                renewing = false
+            }
         }
     }
 
@@ -595,6 +607,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         private const val CITY_KM = 8
         /** Con menos sitios no hay recorrido que hacer. */
         private const val A_FEW = 3
+        private const val RENEWING_MS = 800L
         private const val TYPING_MS = 350L
         private const val LOCATE_MS = 8_000L
         private const val FRESH_MS = 10 * 60_000L

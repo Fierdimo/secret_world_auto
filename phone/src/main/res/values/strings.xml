@@ -133,6 +133,7 @@
     <string name="edit_none">Nothing found</string>
     <string name="options_title">Choose your route</string>
     <string name="options_more">See other routes</string>
+    <string name="options_renewing">Looking for other routes…</string>
     <string name="options_no_more">There are no new routes left here. Try another length or other interests.</string>
     <string name="hook_essential">The most famous places, in a single route.</string>
     <string-array name="theme_essential">

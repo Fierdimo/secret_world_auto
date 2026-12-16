@@ -1,6 +1,7 @@
 package com.secretworld.auto.phone
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,6 +24,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -32,6 +35,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -52,6 +56,8 @@ import com.secretworld.auto.feature.car.shortDuration
 @Composable
 internal fun OptionsPage(model: PlanModel, onPick: () -> Unit, onBack: () -> Unit) {
     val options = model.options ?: return
+    // Los que se ven se apagan mientras llegan los que los sustituyen.
+    val lit = animateFloatAsState(if (model.renewing) 0.35f else 1f, tween(260), label = "luz")
     val scroll = rememberSaveable(options.round, saver = ScrollState.Saver) { ScrollState(0) }
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -81,7 +87,7 @@ internal fun OptionsPage(model: PlanModel, onPick: () -> Unit, onBack: () -> Uni
             ) {
                 shown.all.forEach { option ->
                     val title = titleOf(option)
-                    OptionCard(option.experience, title, model.reading.fact(option.experience.anchor)) {
+                    OptionCard(option.experience, title, model.reading.fact(option.experience.anchor), Modifier.graphicsLayer { alpha = lit.value }, enabled = !model.renewing) {
                         model.choose(option, title)
                         onPick()
                     }
@@ -96,8 +102,14 @@ internal fun OptionsPage(model: PlanModel, onPick: () -> Unit, onBack: () -> Uni
                         textAlign = TextAlign.Center,
                     )
                 } else {
-                    OutlinedButton(model::suggestMore, Modifier.padding(horizontal = EDGE).widthIn(max = MAX_WIDTH).fillMaxWidth().heightIn(min = 50.dp)) {
-                        Text(stringResource(R.string.options_more), style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(
+                        model::suggestMore,
+                        Modifier.padding(horizontal = EDGE).widthIn(max = MAX_WIDTH).fillMaxWidth().heightIn(min = 50.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                        enabled = !model.renewing,
+                        colors = ButtonDefaults.outlinedButtonColors(disabledContentColor = Gold),
+                    ) {
+                        if (model.renewing) CircularProgressIndicator(Modifier.padding(end = 12.dp).size(18.dp), color = Gold, strokeWidth = 2.dp)
+                        Text(stringResource(if (model.renewing) R.string.options_renewing else R.string.options_more), style = MaterialTheme.typography.titleMedium)
                     }
                 }
             }
@@ -108,10 +120,10 @@ internal fun OptionsPage(model: PlanModel, onPick: () -> Unit, onBack: () -> Uni
 }
 
 @Composable
-private fun OptionCard(experience: Experience, title: String, fact: String?, onOpen: () -> Unit) {
+private fun OptionCard(experience: Experience, title: String, fact: String?, modifier: Modifier, enabled: Boolean, onOpen: () -> Unit) {
     val plan = experience.proposal
     PhotoCard(
-        Modifier.padding(horizontal = EDGE).widthIn(max = MAX_WIDTH).fillMaxWidth(), SHADE, onOpen,
+        modifier.padding(horizontal = EDGE).widthIn(max = MAX_WIDTH).fillMaxWidth(), SHADE, { if (enabled) onOpen() },
         photo = { Photo(experience.anchor, OPTION_PHOTO_PX, Modifier.fillMaxSize()) },
     ) {
         Column(Modifier.heightIn(min = 208.dp).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {

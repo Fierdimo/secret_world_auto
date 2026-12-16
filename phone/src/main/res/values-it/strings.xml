@@ -132,6 +132,7 @@
     <string name="edit_none">Nessun risultato</string>
     <string name="options_title">Scegli il tuo percorso</string>
     <string name="options_more">Vedi altri percorsi</string>
+    <string name="options_renewing">Cerco altri percorsi…</string>
     <string name="options_no_more">Qui non restano percorsi nuovi. Prova con un\'altra durata o altri gusti.</string>
     <string name="hook_essential">I luoghi più famosi, in un solo percorso.</string>
     <string-array name="theme_essential">
