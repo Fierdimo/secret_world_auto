@@ -34,17 +34,20 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -76,6 +79,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.secretworld.auto.core.data.City
 import com.secretworld.auto.domain.Coordinates
@@ -113,38 +117,30 @@ internal fun ExploreMap(
         Row(
             Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(0.5f to Night.copy(alpha = 0.85f), 1f to Color.Transparent))
+                .background(Brush.verticalGradient(0.75f to Night.copy(alpha = 0.9f), 1f to Color.Transparent))
                 .statusBarsPadding()
                 .height(HEADER)
-                .padding(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(start = 12.dp, end = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BackButton(onBack, IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onBackground))
             Text(
                 city?.name ?: stringResource(R.string.near_title),
                 Modifier.weight(1f).semantics { heading() },
+                // Con la letra grande, más pequeño antes que cortado.
+                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = MaterialTheme.typography.headlineSmall.fontSize),
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (now is PlanModel.Around.Found) {
-                TextButton({ onCreate(city ?: City(here, null, now.center)) }) {
-                    Text(stringResource(R.string.new_create), style = MaterialTheme.typography.titleSmall)
+                IconButton({ onCreate(city ?: City(here, null, now.center)) }) {
+                    Icon(painterResource(R.drawable.ic_route_add), stringResource(R.string.new_create), Modifier.size(26.dp), tint = Gold)
                 }
             }
-        }
-        Row(
-            Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = HEADER, end = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (now is PlanModel.Around.Found && now.more) {
-                val looking = stringResource(R.string.near_looking)
-                CircularProgressIndicator(Modifier.size(20.dp).semantics { contentDescription = looking }, strokeWidth = 2.dp)
-            }
-            Reach(model.radiusKm) { measuring = true }
+            Reach(model.radiusKm, looking = now is PlanModel.Around.Found && now.more) { measuring = true }
         }
     }
     if (measuring) {
@@ -155,12 +151,13 @@ internal fun ExploreMap(
     }
 }
 
-/** Hasta dónde se mira; tocarlo lo cambia. */
+/** Hasta dónde se mira; tocarlo lo cambia. @param looking si aún llegan sitios. */
 @Composable
-private fun Reach(km: Int, onClick: () -> Unit) {
-    val label = stringResource(R.string.near_reach) + ": " + reachText(km)
+private fun Reach(km: Int, looking: Boolean, onClick: () -> Unit) {
+    val label = stringResource(R.string.near_reach) + ": " + reachText(km) + if (looking) ". " + stringResource(R.string.near_looking) else ""
     Row(
         Modifier
+            .minimumInteractiveComponentSize()
             .heightIn(min = 40.dp)
             .clip(CircleShape)
             .background(Night.copy(alpha = 0.82f))
@@ -178,8 +175,9 @@ private fun Reach(km: Int, onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(painterResource(R.drawable.ic_reach), contentDescription = null, Modifier.size(18.dp), tint = Gold)
-        Text(reachText(km), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground)
+        if (looking) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        else Icon(painterResource(R.drawable.ic_reach), contentDescription = null, Modifier.size(18.dp), tint = Gold)
+        Text(reachText(km), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
     }
 }
 
@@ -234,7 +232,7 @@ private fun Found(found: PlanModel.Around.Found, model: PlanModel, trips: List<S
     var adding by rememberSaveable { mutableStateOf<String?>(null) }
     val planned = remember(trips) { trips.flatMapTo(HashSet()) { trip -> trip.proposal.stops.map { it.id } } }
     val density = LocalDensity.current
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER + 40.dp
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + CARD_HEIGHT + 24.dp
     val me = found.center.takeIf { found.here }
     val scene = remember(found) { MapScene(places.map { MapPin(it) }, me, area = MapArea(found.center, found.km, found.best)) }
