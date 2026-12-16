@@ -86,6 +86,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.secretworld.auto.core.data.City
 import com.secretworld.auto.core.data.OsmEndpoints
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.Place
@@ -119,17 +120,18 @@ import kotlin.math.min
 import com.secretworld.auto.feature.car.R as CarR
 
 /**
- * Lo que hay cerca, en el mapa: cada lugar con su foto en un círculo, como en el
- * coche, y abajo su ficha. Pasar de ficha mueve el mapa, y tocar una foto trae
- * su ficha.
+ * Lo que hay cerca, o en una ciudad, en el mapa: cada lugar con su foto en un
+ * círculo, como en el coche, y abajo su ficha. Pasar de ficha mueve el mapa, y
+ * tocar una foto trae su ficha. De ahí mismo se crea un itinerario.
  */
 @Composable
-internal fun NearbyMap(model: PlanModel, onBack: () -> Unit) {
+internal fun ExploreMap(model: PlanModel, onCreate: (City) -> Unit, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
-    LaunchedEffect(Unit) { model.lookNearMe() }
-    val now = model.nearby
+    val now = model.around
+    val city = model.exploring
+    val here = stringResource(R.string.new_here)
     Box(Modifier.fillMaxSize().background(Night)) {
-        if (now is PlanModel.Nearby.Found) Found(now) else Waiting(now, model::lookNearMe)
+        if (now is PlanModel.Around.Found) Found(now) else Waiting(now) { model.explore(city) }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -142,37 +144,44 @@ internal fun NearbyMap(model: PlanModel, onBack: () -> Unit) {
         ) {
             BackButton(onBack, IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onBackground))
             Text(
-                stringResource(R.string.near_title),
-                Modifier.semantics { heading() },
+                city?.name ?: stringResource(R.string.near_title),
+                Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
+            if (now is PlanModel.Around.Found) {
+                TextButton({ onCreate(city ?: City(here, null, now.center)) }) {
+                    Text(stringResource(R.string.new_create), style = MaterialTheme.typography.titleSmall)
+                }
+            }
         }
     }
 }
 
 /** Buscando, o por qué no hay nada. */
 @Composable
-private fun Waiting(now: PlanModel.Nearby, retry: () -> Unit) {
+private fun Waiting(now: PlanModel.Around, retry: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(32.dp).semantics { liveRegion = LiveRegionMode.Polite },
         verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val text = when (now) {
-            PlanModel.Nearby.NoLocation -> R.string.new_no_location
-            PlanModel.Nearby.Offline -> R.string.new_offline
-            PlanModel.Nearby.Nothing -> R.string.near_none
+            PlanModel.Around.NoLocation -> R.string.new_no_location
+            PlanModel.Around.Offline -> R.string.new_offline
+            PlanModel.Around.Nothing -> R.string.near_none
             else -> R.string.near_looking
         }
-        if (now == PlanModel.Nearby.Looking) CircularProgressIndicator()
+        if (now == PlanModel.Around.Looking) CircularProgressIndicator()
         Text(stringResource(text), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onBackground, textAlign = TextAlign.Center)
-        if (now != PlanModel.Nearby.Looking) TextButton(retry) { Text(stringResource(R.string.settings_retry), style = MaterialTheme.typography.titleMedium) }
+        if (now != PlanModel.Around.Looking) TextButton(retry) { Text(stringResource(R.string.settings_retry), style = MaterialTheme.typography.titleMedium) }
     }
 }
 
 @Composable
-private fun Found(found: PlanModel.Nearby.Found) {
+private fun Found(found: PlanModel.Around.Found) {
     val places = found.places
     val pager = rememberPagerState { places.size }
     val scope = rememberCoroutineScope()
@@ -180,6 +189,7 @@ private fun Found(found: PlanModel.Nearby.Found) {
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + CARD_HEIGHT + 24.dp
+    val me = found.center.takeIf { found.here }
     Box(Modifier.fillMaxSize()) {
         PlacesMap(
             found,
@@ -203,16 +213,16 @@ private fun Found(found: PlanModel.Nearby.Found) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 20.dp), pageSpacing = 12.dp, key = { places[it].id }) { page ->
-                PlaceCard(places[page], found.me) { opened = places[page].id }
+                PlaceCard(places[page], me) { opened = places[page].id }
             }
         }
     }
-    places.firstOrNull { it.id == opened }?.let { PlaceSheet(it, found.me) { opened = null } }
+    places.firstOrNull { it.id == opened }?.let { PlaceSheet(it, me) { opened = null } }
 }
 
 /** La ficha de un lugar: su foto, a cuánto está y cómo empieza su historia. */
 @Composable
-private fun PlaceCard(place: Place, me: Coordinates, onOpen: () -> Unit) {
+private fun PlaceCard(place: Place, me: Coordinates?, onOpen: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -226,7 +236,7 @@ private fun PlaceCard(place: Place, me: Coordinates, onOpen: () -> Unit) {
     ) {
         Photo(place, CARD_PX, Modifier.fillMaxHeight().aspectRatio(0.86f).clip(RoundedCornerShape(12.dp)))
         Column(Modifier.weight(1f).padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(distanceText(me.distanceTo(place.position)), style = MaterialTheme.typography.labelMedium, color = Gold)
+            me?.let { Text(distanceText(it.distanceTo(place.position)), style = MaterialTheme.typography.labelMedium, color = Gold) }
             Text(place.name.trim(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
             place.summary?.takeIf { it.isNotBlank() }?.let {
                 Text(it.trim(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -237,7 +247,7 @@ private fun PlaceCard(place: Place, me: Coordinates, onOpen: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlaceSheet(place: Place, me: Coordinates, onDismiss: () -> Unit) {
+private fun PlaceSheet(place: Place, me: Coordinates?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
@@ -247,7 +257,7 @@ private fun PlaceSheet(place: Place, me: Coordinates, onDismiss: () -> Unit) {
             Photo(place, STAGE_PHOTO_PX, Modifier.fillMaxWidth().aspectRatio(1.6f).clip(CARD_SHAPE))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(place.name.trim(), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineMedium)
-                Text(distanceText(me.distanceTo(place.position)), style = MaterialTheme.typography.titleSmall, color = Gold)
+                me?.let { Text(distanceText(it.distanceTo(place.position)), style = MaterialTheme.typography.titleSmall, color = Gold) }
             }
             place.summary?.takeIf { it.isNotBlank() }?.let { Text(it.trim(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             WikipediaCredit(place)
@@ -272,7 +282,7 @@ private fun directions(context: Context, place: Place) {
 // ---------------------------------------------------------------------- el mapa
 
 @Composable
-private fun PlacesMap(found: PlanModel.Nearby.Found, selected: Int, top: Int, bottom: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
+private fun PlacesMap(found: PlanModel.Around.Found, selected: Int, top: Int, bottom: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val select by rememberUpdatedState(onSelect)
@@ -306,7 +316,7 @@ private fun PlacesMap(found: PlanModel.Nearby.Found, selected: Int, top: Int, bo
 private class Pins(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val found: PlanModel.Nearby.Found,
+    private val found: PlanModel.Around.Found,
     private val top: Int,
     private val bottom: Int,
     private val onSelect: (Int) -> Unit,
@@ -368,14 +378,15 @@ private class Pins(
     /** Lo más cercano y uno mismo, en lo que dejan libre el título y la ficha. */
     private fun frame(ready: MapLibreMap) {
         ready.setPadding(0, top, 0, bottom)
-        val points = found.places.take(FRAMED).map { it.position } + found.me
+        val points = found.places.take(FRAMED).map { it.position } + listOfNotNull(found.center.takeIf { found.here })
         val bounds = LatLngBounds.Builder().includes(points.map { LatLng(it.latitude, it.longitude) }).build()
         ready.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (40 * density).toInt()))
         if (ready.cameraPosition.zoom > MAX_ZOOM) ready.moveCamera(CameraUpdateFactory.zoomTo(MAX_ZOOM))
     }
 
     private fun addLayers(loaded: Style) {
-        loaded.addSource(GeoJsonSource(ME, Point.fromLngLat(found.me.longitude, found.me.latitude)))
+        val me = if (found.here) listOf(Feature.fromGeometry(Point.fromLngLat(found.center.longitude, found.center.latitude))) else emptyList()
+        loaded.addSource(GeoJsonSource(ME, FeatureCollection.fromFeatures(me)))
         loaded.addSource(GeoJsonSource(PLACES))
         loaded.addSource(GeoJsonSource(CHOSEN))
         loaded.addLayer(

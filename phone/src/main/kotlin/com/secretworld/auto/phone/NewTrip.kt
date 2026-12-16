@@ -31,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -161,12 +162,12 @@ internal fun NewTrip(model: PlanModel, own: Boolean, stage: Dp, onDraft: () -> U
 
 /** La ciudad, escrita o elegida de lo que se va encontrando; o donde se está. */
 @Composable
-private fun Where(model: PlanModel) {
+internal fun Where(model: PlanModel, focused: Boolean = true) {
     val form = model.form
     val focus = LocalFocusManager.current
     val field = remember { FocusRequester() }
     // Sin ciudad elegida, se viene a escribirla.
-    LaunchedEffect(Unit) { if (model.form.query.isEmpty()) field.requestFocus() }
+    LaunchedEffect(Unit) { if (focused && model.form.query.isEmpty()) field.requestFocus() }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = form.query,
@@ -199,6 +200,7 @@ private fun Where(model: PlanModel) {
                 city.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
+        if (model.searching && model.suggestions.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp))
         if (form.query.isEmpty() && model.canLocate) {
             val here = stringResource(R.string.new_here)
             Choice(here, selected = false) {

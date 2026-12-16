@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="phone_ready">Conecta el móvil a Android Auto y abre Secret World en la pantalla del coche.</string>
-    <string name="phone_location">Secret World necesita tu ubicación y el micrófono para contarte lo que hay a tu alrededor y oír lo que le pides.</string>
     <string name="phone_allow">Permitir</string>
-    <string name="settings_voice">Voz</string>
     <string name="settings_language">Idioma</string>
     <string name="settings_language_phone">El del teléfono</string>
     <string name="settings_understanding">Entender frases difíciles</string>
@@ -71,6 +69,14 @@
     <string name="home_own_detail">Parada a parada</string>
     <string name="home_destinations">Destinos</string>
     <string name="home_car">En el coche</string>
+    <string name="car_lead">Secret World</string>
+    <string name="car_accent">en el coche</string>
+    <string name="car_detail">Las historias de los lugares por los que pasas.</string>
+    <string name="car_prepare">Preparar el coche</string>
+    <string name="trips_section">Itinerarios</string>
+    <string name="trips_detail">Crea y guarda tus viajes</string>
+    <string name="trips_hero">Planifica tu próxima aventura</string>
+    <string name="destinations_detail">Ciudades para explorar</string>
     <string name="near_title">Cerca de ti</string>
     <string name="near_detail">Descubre maravillas cercanas</string>
     <string name="near_looking">Buscando lugares…</string>

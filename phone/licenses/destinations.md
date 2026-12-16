@@ -14,3 +14,10 @@ De Wikimedia Commons, recortadas. CC0 o dominio público: no obligan a citar al 
 | `city_istanbul.webp` | Mustang Joe | CC0 | <https://commons.wikimedia.org/wiki/File:Courtyard_of_the_Blue_Mosque,_Istanbul._(54505628417).jpg> |
 | `city_seville.webp` | Zarateman | CC0 | <https://commons.wikimedia.org/wiki/File:Sevilla_-_Plaza_de_Espa%C3%B1a_01.jpg> |
 | `city_cartagena.webp` | CONOCER (Wikivoyage) | Public domain | <https://commons.wikimedia.org/wiki/File:Cartagena_de_Indias_2.jpg> |
+
+Las otras fotos de la portada:
+
+| Archivo | Autor | Licencia | Original |
+|---|---|---|---|
+| `photo_car.webp` | Karsten Würth | CC0 | <https://commons.wikimedia.org/wiki/File:Sunset_in_Zellertal_Germany_(Unsplash).jpg> |
+| `photo_trips.webp` | Sasha | CC0 | <https://commons.wikimedia.org/wiki/File:Winding_road_through_golden_hills.jpg> |

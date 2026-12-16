@@ -4,10 +4,11 @@ import android.content.Context
 import android.location.Geocoder
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.VoiceLanguage
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
@@ -24,18 +25,24 @@ class CitySearch(context: Context, private val language: VoiceLanguage, private 
 
     private val geocoder = if (Geocoder.isPresent()) Geocoder(context, Locale.forLanguageTag(language.code)) else null
 
-    /** Las que encajan con [query], o `null` si no se pudo preguntar. */
-    suspend fun find(query: String): List<City>? = coroutineScope {
+    /**
+     * Las que encajan con [query], o `null` si no se pudo preguntar. Lo del
+     * teléfono va a [early] en cuanto llega, sin esperar a Photon, que a veces
+     * tarda: lo suyo se añade detrás y no mueve lo que ya se ve.
+     */
+    suspend fun find(query: String, early: (List<City>) -> Unit = {}): List<City>? = coroutineScope {
         val named = async { system(query) }
         val typed = async { areas.cities(query, language) }
         val first = named.await()
+        if (!first.isNullOrEmpty()) early(merge(first, emptyList()))
         val rest = typed.await()
         if (first == null && rest == null) null else merge(first.orEmpty(), rest.orEmpty())
     }
 
     @Suppress("DEPRECATION") // La versión con aviso pide Android 13; esta vale en todos, fuera del hilo principal.
-    private suspend fun system(query: String): List<City>? = withTimeoutOrNull(SYSTEM_MS) {
-        withContext(Dispatchers.IO) {
+    private suspend fun system(query: String): List<City>? {
+        // Suelta: la llamada no se puede interrumpir y, si el servicio se cuelga, no hay que esperarla.
+        val asking = detached.async {
             runCatching {
                 geocoder?.getFromLocationName(query, 3)?.mapNotNull { hit ->
                     // Una calle o un comercio que se llame así no es la ciudad.
@@ -44,7 +51,10 @@ class CitySearch(context: Context, private val language: VoiceLanguage, private 
                 }
             }.getOrNull()
         }
+        return withTimeoutOrNull(SYSTEM_MS) { asking.await() }
     }
+
+    private val detached = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     companion object {
         private const val SYSTEM_MS = 4_000L

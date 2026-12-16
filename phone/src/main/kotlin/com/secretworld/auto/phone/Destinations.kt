@@ -45,15 +45,18 @@ internal enum class Destination(@StringRes val city: Int, private val countryCod
     val country: String get() = Locale.Builder().setRegion(countryCode).build().displayCountry
 }
 
-/** Su foto, leída fuera del hilo principal: al deslizar no da tirones. */
 @Composable
-internal fun DestinationPhoto(destination: Destination, modifier: Modifier) {
+internal fun DestinationPhoto(destination: Destination, modifier: Modifier) = OwnPhoto(destination.photo, modifier)
+
+/** Una foto de las que van en la app, leída fuera del hilo principal: al deslizar no da tirones. */
+@Composable
+internal fun OwnPhoto(@DrawableRes photo: Int, modifier: Modifier) {
     val resources = LocalContext.current.resources
-    val photo by produceState<ImageBitmap?>(null, destination) {
-        value = withContext(Dispatchers.IO) { BitmapFactory.decodeResource(resources, destination.photo)?.asImageBitmap() }
+    val image by produceState<ImageBitmap?>(null, photo) {
+        value = withContext(Dispatchers.IO) { BitmapFactory.decodeResource(resources, photo)?.asImageBitmap() }
     }
-    val shown by animateFloatAsState(if (photo != null) 1f else 0f, tween(200), label = "destino")
+    val shown by animateFloatAsState(if (image != null) 1f else 0f, tween(200), label = "foto propia")
     Box(modifier) {
-        photo?.let { Image(it, contentDescription = null, Modifier.fillMaxSize().graphicsLayer { alpha = shown }, Alignment.Center, ContentScale.Crop) }
+        image?.let { Image(it, contentDescription = null, Modifier.fillMaxSize().graphicsLayer { alpha = shown }, Alignment.Center, ContentScale.Crop) }
     }
 }

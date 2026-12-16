@@ -86,6 +86,9 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         private set
     var suggestions by mutableStateOf<List<City>>(emptyList())
         private set
+    /** Se está buscando la ciudad escrita. */
+    var searching by mutableStateOf(false)
+        private set
     var status by mutableStateOf(Status.IDLE)
         private set
     private var typing: Job? = null
@@ -95,6 +98,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     fun begin() {
         planning?.cancel()
         typing?.cancel()
+        searching = false
         form = Form(interests = profiles.load().likes)
         suggestions = emptyList()
         status = Status.IDLE
@@ -109,13 +113,15 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         form = form.copy(query = query, city = null)
         status = Status.IDLE
         typing?.cancel()
-        if (query.trim().length < 3) {
+        searching = query.trim().length >= 3
+        if (!searching) {
             suggestions = emptyList()
             return
         }
         typing = viewModelScope.launch {
             delay(TYPING_MS)
-            val found = cities.find(query.trim())
+            val found = cities.find(query.trim()) { suggestions = it }
+            searching = false
             suggestions = found.orEmpty()
             if (found == null) status = Status.OFFLINE
         }
@@ -123,6 +129,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
 
     fun pick(city: City) {
         typing?.cancel()
+        searching = false
         form = form.copy(query = city.name, city = city)
         suggestions = emptyList()
         status = Status.IDLE
@@ -161,37 +168,54 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         return (now ?: last)?.let { Coordinates(it.latitude, it.longitude) }
     }
 
-    // ------------------------------------------------------------------ cerca de ti
+    // ------------------------------------------------------------------ explorar
 
-    /** Lo que hay alrededor de donde se está, del más cercano al más lejano. */
-    sealed interface Nearby {
-        data object Looking : Nearby
-        data object NoLocation : Nearby
-        data object Offline : Nearby
-        data object Nothing : Nearby
-        data class Found(val me: Coordinates, val places: List<Place>, val at: Long) : Nearby
+    /** Lo que hay en un sitio: alrededor de donde se está, o lo mejor de una ciudad. */
+    sealed interface Around {
+        data object Looking : Around
+        data object NoLocation : Around
+        data object Offline : Around
+        data object Nothing : Around
+
+        /** @param here si [center] es donde se está, y no el centro de una ciudad. */
+        data class Found(val center: Coordinates, val here: Boolean, val places: List<Place>, val at: Long) : Around
     }
 
-    var nearby by mutableStateOf<Nearby>(Nearby.Looking)
+    /** La ciudad que se mira en el mapa; `null`, donde se está. */
+    var exploring by mutableStateOf<City?>(null)
+        private set
+    var around by mutableStateOf<Around>(Around.Looking)
         private set
     private var sensing: Job? = null
 
-    fun lookNearMe() {
+    /** Si Android cerró la app por detrás, ya no se sabe de qué ciudad era el mapa: el de donde se está. */
+    fun resumeExploring() {
+        if (sensing == null) explore(exploring)
+    }
+
+    fun explore(city: City?) {
         // Volver al mapa poco después lo encuentra como estaba.
-        (nearby as? Nearby.Found)?.let { if (System.currentTimeMillis() - it.at < FRESH_MS) return }
+        (around as? Around.Found)?.let { if (city == exploring && System.currentTimeMillis() - it.at < FRESH_MS) return }
+        exploring = city
         sensing?.cancel()
-        nearby = Nearby.Looking
+        around = Around.Looking
         sensing = viewModelScope.launch {
-            val me = locate()
-            if (me == null) {
-                nearby = Nearby.NoLocation
+            val center = city?.position ?: locate()
+            if (center == null) {
+                around = Around.NoLocation
                 return@launch
             }
-            val places = around(me).take(NEARBY)
-            nearby = when {
-                places.isNotEmpty() -> Nearby.Found(me, places, System.currentTimeMillis())
-                connected() -> Nearby.Nothing
-                else -> Nearby.Offline
+            val found = runCatching { catalogue.nearby(center, language = language) }.getOrNull()
+            val near = stopsOf(found, center)
+            val places = if (city == null) near else {
+                // De una ciudad, primero lo más conocido; de donde se está, lo más cercano.
+                val rank = found?.ranking.orEmpty().withIndex().associate { (index, id) -> id to index }
+                ItineraryDesigner.highlights(near, found?.ranking.orEmpty(), emptySet()).sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+            }
+            around = when {
+                places.isNotEmpty() -> Around.Found(center, city == null, places.take(SHOWN), System.currentTimeMillis())
+                connected() -> Around.Nothing
+                else -> Around.Offline
             }
         }
     }
@@ -331,6 +355,6 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         const val TYPING_MS = 350L
         const val LOCATE_MS = 8_000L
         const val FRESH_MS = 10 * 60_000L
-        const val NEARBY = 40
+        const val SHOWN = 40
     }
 }
