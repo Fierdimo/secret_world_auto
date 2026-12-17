@@ -257,6 +257,11 @@ data class ItineraryProposal(
 ) {
     /** Con qué nombre se enseña. Vacío solo si no tiene ni título ni paradas. */
     val name: String get() = title ?: stops.firstOrNull()?.name?.trim().orEmpty()
+
+    /** La ciudad del viaje: la de la mayoría de sus paradas. Del coche llega «Barrio (Ciudad)»: aquí, la ciudad. */
+    val city: String?
+        get() = stops.mapNotNull { it.city }.map { it.substringAfter('(').substringBefore(')').trim() }
+            .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
 }
 
 /**

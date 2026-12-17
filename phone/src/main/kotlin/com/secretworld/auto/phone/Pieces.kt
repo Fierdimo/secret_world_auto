@@ -136,16 +136,10 @@ internal fun summary(plan: ItineraryProposal): String =
 @Composable
 internal fun stopCount(plan: ItineraryProposal): String = pluralStringResource(CarR.plurals.car_stops, plan.stops.size, plan.stops.size)
 
-/** La ciudad del viaje: la de la mayoría de sus paradas. */
-internal fun cityOf(plan: ItineraryProposal): String? =
-    // Del coche llega «Barrio (Ciudad)»: aquí, la ciudad.
-    plan.stops.mapNotNull { it.city }.map { it.substringAfter('(').substringBefore(')').trim() }
-        .groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
-
 /** Sobre el nombre de la primera parada. */
 @Composable
 internal fun CityName(plan: ItineraryProposal) {
-    Text(cityOf(plan) ?: return, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(plan.city ?: return, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Lo de Wikipedia es CC BY-SA: donde se lee su texto, se dice. */

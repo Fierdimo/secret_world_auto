@@ -34,12 +34,10 @@ import com.secretworld.auto.domain.Company
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.DayPart
 import com.secretworld.auto.domain.Experience
-import com.secretworld.auto.domain.Experiences
 import com.secretworld.auto.domain.Interest
 import com.secretworld.auto.domain.ItineraryDesigner
 import com.secretworld.auto.domain.ItineraryProposal
 import com.secretworld.auto.domain.ItineraryRequest
-import com.secretworld.auto.domain.PastProposal
 import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.PlaceKinds
 import com.secretworld.auto.domain.SavedItinerary
@@ -330,11 +328,8 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     var touched by mutableStateOf(false)
         private set
 
-    /** @param turn qué título de los de su idea le toca. */
-    class Option(val experience: Experience, val turn: Int)
-
     /** @param round cada vez que se piden otros, uno más. */
-    class Options(val round: Int, val all: List<Option>)
+    class Options(val round: Int, val all: List<Proposals.Route>)
 
     /** Los recorridos que se proponen, para elegir. */
     var options by mutableStateOf<Options?>(null)
@@ -401,7 +396,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** @return cuántos sitios hay y los recorridos hechos con ellos. */
-    private suspend fun make(city: City): Pair<Int, List<Option>> {
+    private suspend fun make(city: City): Pair<Int, List<Proposals.Route>> {
         val wanted = form
         // Sin salir de la ciudad.
         fun seen(found: CatalogueRepository.Result) {
@@ -418,23 +413,17 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
             dayPart = DayPart.FULL_DAY.takeIf { wanted.hours == null },
             interests = wanted.interests,
         )
-        val past = proposals.past()
         val unfit = if (wanted.company == Company.CHILDREN) reading.unfit() else emptySet()
         val made = withContext(Dispatchers.Default) {
-            Experiences.propose(
-                places, found?.ranking.orEmpty(), found?.editorial.orEmpty(), request,
+            proposals.propose(
+                places, found, request,
                 // Lo que le gusta es lo marcado, no lo aprendido: aquí se ve y se puede quitar.
                 TravellerProfile(visited = profiles.load().visited + unfit), wanted.start,
-                past = past,
                 saved = store.planned().map { trip -> trip.proposal.stops.mapTo(HashSet()) { it.id } },
-                dropped = proposals.dropped(),
                 travellers = Travellers(wanted.company, wanted.firstTime, wanted.easy),
             )
         }
-        proposals.remember(made.map { e -> PastProposal(e.theme, e.proposal.stops.mapTo(HashSet()) { it.id }) })
-        val here = places.mapTo(HashSet()) { it.id }
-        val salt = proposals.salt
-        return places.size to made.map { e -> Option(e, salt + past.count { old -> old.theme == e.theme && old.stops.any(here::contains) }) }
+        return places.size to made
     }
 
     /** Con Gemma: lo que no es para niños, fuera, y el dato curioso del sitio de cada foto. */
@@ -457,7 +446,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
             when {
                 plan.stops.none { it.id == stop.id } -> option
                 anchor.id == stop.id || plan.stops.size <= 2 -> null
-                else -> Option(Experience(theme, anchor, ItineraryDesigner.without(plan, stop)), option.turn)
+                else -> Proposals.Route(Experience(theme, anchor, ItineraryDesigner.without(plan, stop)), option.turn)
             }
         })
     }
@@ -465,7 +454,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() = reading.close()
 
     /** El elegido, para verlo, cambiarlo o guardarlo; mientras, se busca dónde comer. */
-    fun choose(option: Option, title: String) {
+    fun choose(option: Proposals.Route, title: String) {
         val start = form.start
         touched = false
         draft = SavedItinerary(DRAFT, 0, ItineraryDesigner.startingAt(option.experience.proposal, start).copy(title = title))

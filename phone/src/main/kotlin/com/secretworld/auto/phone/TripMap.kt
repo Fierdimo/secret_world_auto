@@ -152,7 +152,7 @@ internal fun TripMap(plan: ItineraryProposal, scene: MapScene, onBack: () -> Uni
         ) {
             BackButton(onBack, IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onBackground))
             Text(
-                cityOf(plan) ?: plan.stops.first().name.trim(),
+                plan.city ?: plan.stops.first().name.trim(),
                 Modifier.weight(1f).semantics { heading() },
                 style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onBackground,

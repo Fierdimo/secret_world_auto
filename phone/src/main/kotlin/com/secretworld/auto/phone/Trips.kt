@@ -258,7 +258,7 @@ private fun TripCard(trip: SavedItinerary, cover: Place, modifier: Modifier, onO
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    listOfNotNull(cityOf(plan), stopCount(plan)).joinToString(" · "),
+                    listOfNotNull(plan.city, stopCount(plan)).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

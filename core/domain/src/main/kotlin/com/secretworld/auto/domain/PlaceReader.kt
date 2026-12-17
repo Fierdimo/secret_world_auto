@@ -53,7 +53,8 @@ class PlaceReader(private val model: LanguageModel) {
         const val USER = "<|turn>user\n"
         const val MODEL = "<|turn>model\n"
         const val END = "<turn|>\n"
-        const val FACT_CHARS = 1_200
+        /** Con el doble salen los mismos datos y un móvil lento tarda el doble en leerlo. */
+        const val FACT_CHARS = 600
         const val CHILD_CHARS = 700
         const val ENOUGH_CHARS = 80
         const val UNFIT = 7

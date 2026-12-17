@@ -191,6 +191,34 @@ object ItineraryRequests {
     /** "A uno nuevo", "uno nuovo", "a new one": empezar otro itinerario. */
     fun wantsNew(heard: String): Boolean = words(heard).let { it.hasAny(NEW_ONE) }
 
+    /** "Crear", "quiero crear uno nuevo", "creane uno": contesta a si empieza uno guardado o hace otro. */
+    fun creates(heard: String): Boolean = words(heard).let { it.size <= MAX_REPLY_WORDS && (it.hasAny(CREATE) || it.hasAny(NEW_ONE)) }
+
+    /** Cómo quiere hacer uno nuevo: que se le propongan o con lo que ya trae pensado. */
+    enum class Making { SUGGESTED, OWN }
+
+    /** Lo que contesta a «¿te sugiero algunos o ya tenías algo pensado?»; `null` si no contesta. */
+    fun making(heard: String): Making? {
+        val words = words(heard)
+        return when {
+            // «No tengo nada pensado», «ni idea»: entonces, que se sugiera. «No, ya tenía algo» es otra cosa.
+            words.hasAny(SUGGEST) || words.hasAny(NOTHING) -> Making.SUGGESTED
+            words.hasAny(OWN) -> Making.OWN
+            else -> null
+        }
+    }
+
+    /** "El número siete", "el 7": el puesto en la lista, desde 0. */
+    fun numbered(heard: String): Int? {
+        val words = words(heard)
+        val at = words.indexOfFirst { it in NUMBER_WORDS }
+        val number = if (at >= 0) words.getOrNull(at + 1) else words.lastOrNull()?.takeIf { words.size <= 2 && (words.size == 1 || words.first() in ARTICLES) }
+        return number?.let(::numberOf)?.minus(1)
+    }
+
+    /** "Otros", "ninguno", "altri", "something else": que se propongan recorridos distintos. */
+    fun wantsOthers(heard: String): Boolean = words(heard).let { it.size <= MAX_REPLY_WORDS && it.hasAny(OTHERS) }
+
     /** "Añade el castillo", "aggiungi il teatro", "add the cathedral". */
     fun adds(heard: String): Boolean = words(heard).any { it in ADD_VERBS } && !words(heard).hasAny(MEAL)
 
@@ -373,6 +401,12 @@ object ItineraryRequests {
         "consigli di visitare", "consigli di vedere", "percorso turistico", "giro turistico", "suggeriscimi un percorso", "pianifica una gita",
     )
 
+    private val OTHERS = listOf(
+        "otros", "otras", "otra cosa", "otro recorrido", "otro itinerario", "mas opciones", "ninguno", "ninguna",
+        "altri", "altre", "altro percorso", "altro itinerario", "nessuno", "nessuna", "qualcos altro",
+        "others", "other ones", "other routes", "another", "more options", "something else", "none",
+    )
+
     private val LONGER = listOf(
         "mas tiempo", "mas rato", "quedarme mas", "quedarnos mas", "estar mas",
         "piu tempo", "fermarmi di piu", "fermarci di piu", "restare di piu",
@@ -410,6 +444,24 @@ object ItineraryRequests {
     /** "No, vale": la negación gana. */
     private val REFUSALS = setOf("no", "nope", "non", "nah", "mejor", "meglio")
     private const val MAX_REPLY_WORDS = 8
+    private val CREATE = listOf(
+        "crea", "crear", "crearlo", "creemos", "creame", "hacer uno", "hazme uno", "armar uno", "armame uno",
+        "creare", "crearne", "creane", "creiamo", "farne uno", "fanne uno",
+        "create", "make one", "make a", "plan one",
+    )
+    private val SUGGEST = listOf(
+        "sugiere", "sugiereme", "sugerir", "sugerirme", "sugerencia", "sugerencias", "sugerido", "sugeridos",
+        "propon", "proponme", "proponer", "recomienda", "recomiendame", "sorprendeme", "elige tu", "escoge tu", "algunos", "alguno",
+        "suggerisci", "suggeriscimi", "suggerimento", "suggerimenti", "suggeriscimene", "consiglia", "consigliami", "proponi", "proponimi", "sorprendimi", "scegli tu", "qualcuno",
+        "suggest", "suggestion", "suggestions", "surprise me", "recommend", "you choose", "you pick", "some ideas",
+    )
+    private val OWN = listOf(
+        "pensado", "pensada", "en mente", "a mano", "ya se", "ya tengo", "ya tenia", "tengo algo", "tenia algo", "lo elijo", "elijo yo", "elegir yo", "elegirlo yo", "escojo yo", "lo armo", "yo mismo", "yo misma",
+        "in mente", "ho gia", "avevo gia", "gia pensato", "scelgo io", "da solo", "da sola", "per conto mio",
+        "in mind", "my own", "i have something", "i had something", "i already", "i ll choose", "i ll pick", "myself", "by hand",
+    )
+    private val NOTHING = listOf("nada", "no tengo", "no tenia", "non ho", "non avevo", "i don t", "i didn t", "ni idea", "no se", "niente", "nessuna idea", "non so", "non lo so", "nothing", "no idea", "don t know", "dont know")
+    private val NUMBER_WORDS = setOf("numero", "number")
     private val NEW_ONE = listOf("nuevo", "nueva", "otro", "nuovo", "nuova", "altro", "new", "another")
     private val TELL_WORDS = setOf(
         "cuentame", "cuenta", "cuentanos", "hablame", "habla", "hablanos", "dime", "explicame",
@@ -423,7 +475,7 @@ object ItineraryRequests {
         "save", "keep", "store", "remember it",
     )
     private val START_VERBS = listOf(
-        "inicia", "inicialo", "iniciar", "iniciemos", "iniciamos", "empieza", "empiezalo", "empezar", "empecemos",
+        "inicia", "inicialo", "iniciar", "iniciarlo", "empezarlo", "iniciemos", "iniciamos", "empieza", "empiezalo", "empezar", "empecemos",
         "empezamos", "comienza", "comienzalo", "comencemos", "comenzamos", "arranca", "arrancalo", "arrancamos",
         "arranquemos", "vamos", "vamonos", "dale", "adelante", "en marcha", "a por ello",
         "inizia", "inizialo", "iniziamo", "comincia", "cominciamo", "partiamo", "parti", "andiamo", "avvia",

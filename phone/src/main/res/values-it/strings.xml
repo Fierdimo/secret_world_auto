@@ -142,63 +142,13 @@
     <string name="options_renewing">Cerco altri percorsi…</string>
     <string name="options_no_more">Qui non restano percorsi nuovi. Prova con un\'altra durata o altri gusti.</string>
     <string name="hook_essential">I luoghi più famosi, in un solo percorso.</string>
-    <string-array name="theme_essential">
-        <item formatted="false">Le stelle di %1$s</item>
-        <item formatted="false">%1$s in grande</item>
-        <item formatted="false">Quello che tutti ricordano di %1$s</item>
-    </string-array>
     <string name="hook_icon">Una grande icona e i luoghi poco noti lì accanto.</string>
-    <string-array name="theme_icon">
-        <item formatted="false">%2$s e i suoi segreti</item>
-        <item formatted="false">Un\'icona e i suoi vicini</item>
-        <item formatted="false">%2$s, e ciò che pochi vedono</item>
-    </string-array>
     <string name="hook_secret">Luoghi con una storia, lontano dai più famosi.</string>
-    <string-array name="theme_secret">
-        <item formatted="false">%1$s sottovoce</item>
-        <item formatted="false">Quello che %1$s non racconta</item>
-        <item formatted="false">Lontano dai riflettori</item>
-    </string-array>
     <string name="hook_quarter">Un solo angolo della città, a fondo.</string>
-    <string-array name="theme_quarter">
-        <item formatted="false">Tutto dietro l\'angolo</item>
-        <item formatted="false">Un angolo di %1$s, senza fretta</item>
-        <item formatted="false">Pochi passi, tante storie</item>
-    </string-array>
     <string name="hook_art">Pittori, scultori e ciò che hanno lasciato qui.</string>
-    <string-array name="theme_art">
-        <item formatted="false">%1$s con occhi d\'artista</item>
-        <item formatted="false">Mani maestre</item>
-        <item formatted="false">Opere che ti guardano</item>
-    </string-array>
     <string name="hook_sacred">Templi e i tesori che custodiscono.</string>
-    <string-array name="theme_sacred">
-        <item formatted="false">Dove %1$s abbassa la voce</item>
-        <item formatted="false">Pietra, luce e silenzio</item>
-        <item formatted="false">Sotto le volte di %1$s</item>
-    </string-array>
     <string name="hook_green">Giardini, fontane e angoli per respirare.</string>
-    <string-array name="theme_green">
-        <item formatted="false">%1$s all\'aria aperta</item>
-        <item formatted="false">Un respiro a %1$s</item>
-        <item formatted="false">Tra giardini e fontane</item>
-    </string-array>
     <string name="hook_power">Storie di comando, battaglie e intrighi.</string>
-    <string-array name="theme_power">
-        <item formatted="false">Chi comandava a %1$s</item>
-        <item formatted="false">Battaglie, corone e tradimenti</item>
-        <item formatted="false">Il prezzo del potere</item>
-    </string-array>
     <string name="hook_mystery">Tombe, leggende e cose difficili da spiegare.</string>
-    <string-array name="theme_mystery">
-        <item formatted="false">Quello che %1$s sussurra</item>
-        <item formatted="false">Leggende e ombre di %1$s</item>
-        <item formatted="false">Sotto la superficie</item>
-    </string-array>
     <string name="hook_local">Caffè, mercati, botteghe e luoghi del cinema.</string>
-    <string-array name="theme_local">
-        <item formatted="false">%1$s come la vive la sua gente</item>
-        <item formatted="false">Taverne, botteghe e film</item>
-        <item formatted="false">La vita di %1$s</item>
-    </string-array>
 </resources>

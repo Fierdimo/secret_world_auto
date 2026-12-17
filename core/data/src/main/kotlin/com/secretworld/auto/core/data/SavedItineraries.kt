@@ -62,17 +62,20 @@ class SavedItineraries(context: Context) {
      * Los guardados, con las horas rehechas para salir **ahora** desde [here]:
      * las de cuando se armaron ya no valen.
      */
-    fun all(here: Coordinates, nowMinute: Int): List<SavedItinerary> = read { plan, _ ->
-        ItineraryDesigner.rebuild(plan.copy(from = here, startMinute = nowMinute), plan.stops, plan.stays)
+    fun all(here: Coordinates, nowMinute: Int): List<SavedItinerary> = read { plan, json ->
+        // Un viaje a otra ciudad no empieza saliendo de aquí: contar el trayecto daba «512 h».
+        if (here.distanceTo(plan.stops.first().position) > ANOTHER_TRIP_M) atItsTime(plan, json)
+        else ItineraryDesigner.rebuild(plan.copy(from = here, startMinute = nowMinute), plan.stops, plan.stays)
     }
 
     /**
      * Los mismos, vistos desde casa: cada uno empieza en su primera parada a la
      * hora elegida o, sin elegir, a una razonable.
      */
-    fun planned(): List<SavedItinerary> = read { plan, json ->
+    fun planned(): List<SavedItinerary> = read(::atItsTime)
+
+    private fun atItsTime(plan: ItineraryProposal, json: JSONObject): ItineraryProposal =
         ItineraryDesigner.startingAt(plan, json.optInt(START, -1).takeIf { it >= 0 } ?: ItineraryDesigner.usualStart(plan))
-    }
 
     /** [planned], otra vez cada vez que algo cambia: lo que se guarda en el coche aparece en el teléfono. */
     fun plannedChanges(): Flow<List<SavedItinerary>> = callbackFlow<Unit> {
@@ -152,6 +155,8 @@ class SavedItineraries(context: Context) {
     )
 
     private companion object {
+        /** Más lejos que esto no se llega hoy de paso. */
+        const val ANOTHER_TRIP_M = 100_000.0
         /** La hora de empezar elegida, en minutos desde medianoche. */
         const val START = "start"
         const val FILE = "saved_itinerary"

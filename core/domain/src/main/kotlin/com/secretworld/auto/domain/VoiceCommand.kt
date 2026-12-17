@@ -1037,6 +1037,9 @@ object VoiceGrammar {
         "third" to 2, "3rd" to 2, "tercero" to 2, "tercera" to 2,
         "fourth" to 3, "4th" to 3, "cuarto" to 3, "cuarta" to 3,
         "fifth" to 4, "5th" to 4, "quinto" to 4, "quinta" to 4,
+        "sexto" to 5, "septimo" to 6, "octavo" to 7, "noveno" to 8, "decimo" to 9,
+        "sixth" to 5, "seventh" to 6, "eighth" to 7, "ninth" to 8, "tenth" to 9,
+        "sesto" to 5, "settimo" to 6, "ottavo" to 7, "nono" to 8,
         "primo" to 0, "prima" to 0, "secondo" to 1, "seconda" to 1, "terzo" to 2, "terza" to 2, "quarto" to 3, "quarta" to 3,
     )
 

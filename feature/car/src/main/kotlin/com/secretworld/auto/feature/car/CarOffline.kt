@@ -102,14 +102,16 @@ internal class CarOffline(
         if (!zones.claim(position, language, force = !mapReady)) return@withLock
         val started = SystemClock.elapsedRealtime()
         try {
-            val pictures = savePhotos(places)
+            // Con el catálogo entero son cientos: las de lo que se va a tener cerca.
+            val close = places.sortedBy { position.distanceTo(it.position) }.take(PHOTOS)
+            val pictures = savePhotos(close)
             val searched = saveSearches(position)
             val mapped = mapReady || map.save(zone, position, version, zones.capacity)
             // Fuera de la ciudad puede no haber ni un cajero: con el mapa y la red
             // en pie, la zona está guardada aunque no se encuentre nada.
             val ok = mapped && network.online
             if (ok) zones.done(position, language) else zones.failed(position, language)
-            Log.i(TAG, "zona $zone: $pictures/${places.size} fotos, $searched/${CarCategory.entries.size} búsquedas, mapa ${if (mapped) "sí" else "no"} · ${(SystemClock.elapsedRealtime() - started) / 1000}s")
+            Log.i(TAG, "zona $zone: $pictures/${close.size} fotos, $searched/${CarCategory.entries.size} búsquedas, mapa ${if (mapped) "sí" else "no"} · ${(SystemClock.elapsedRealtime() - started) / 1000}s")
         } catch (e: Exception) {
             zones.failed(position, language)
             if (e is CancellationException) throw e
@@ -149,6 +151,7 @@ internal class CarOffline(
     private companion object {
         const val TAG = "SWOffline"
         const val PHOTOS_AT_ONCE = 4
+        const val PHOTOS = 80
         /** El buscador de OpenStreetMap pide no más de una consulta por segundo. */
         const val SEARCH_GAP_MS = 1_000L
     }

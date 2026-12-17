@@ -1,5 +1,7 @@
 package com.secretworld.auto.domain
 
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -57,13 +59,33 @@ class ItineraryLibraryTest {
     )
 
     @Test
-    fun `los guardados se dicen por su primera parada`() {
-        val c = Phrasebook.Context(Coordinates(10.4, -75.5), emptyList(), ConversationMemory(), VoiceLanguage.SPANISH)
-        val said = Phrasebook.savedItineraries(c, two)
-        assert("2 guardados" in said) { said }
-        assert("Museo del Oro, de 2 paradas" in said) { said }
-        assert("Castillo de San Felipe" in said) { said }
-        assert(said.endsWith("¿Cuál empezamos?")) { said }
+    fun `de los guardados se dice cuantos, en cada idioma, sin leerlos`() {
+        fun said(language: VoiceLanguage, saved: List<SavedItinerary> = two) =
+            Phrasebook.savedItineraries(Phrasebook.Context(Coordinates(10.4, -75.5), emptyList(), ConversationMemory(), language), saved)
+        assertEquals("Tienes 2 itinerarios guardados. ¿Quieres iniciar alguno o crear uno nuevo?", said(VoiceLanguage.SPANISH))
+        assertEquals("Tienes un itinerario guardado. ¿Quieres iniciarlo o crear uno nuevo?", said(VoiceLanguage.SPANISH, two.take(1)))
+        assertEquals("You have 2 saved itineraries. Would you like to start one or create a new one?", said(VoiceLanguage.ENGLISH))
+        assertEquals("Hai 2 itinerari salvati. Vuoi iniziarne uno o crearne uno nuovo?", said(VoiceLanguage.ITALIAN))
+    }
+
+    @Test
+    fun `crear uno nuevo, y como`() {
+        listOf("crear", "crear uno nuevo", "no, quiero crear uno", "uno nuevo", "crearne uno nuovo", "creane uno", "create a new one", "a new one")
+            .forEach { assertTrue(ItineraryRequests.creates(it), it) }
+        listOf("el segundo", "iniciar alguno", "sí", "no", "empieza el del castillo").forEach { assertFalse(ItineraryRequests.creates(it), it) }
+        listOf("sugiéreme algunos", "sugiere tú", "no, sugiéreme algo", "no tenía nada pensado", "ni idea", "suggeriscimi qualcosa", "non ho niente in mente", "suggest some", "I have nothing in mind")
+            .forEach { assertEquals(ItineraryRequests.Making.SUGGESTED, ItineraryRequests.making(it), it) }
+        listOf("ya tenía algo pensado", "no, ya tenía algo pensado", "tengo algo en mente", "lo elijo yo", "avevo già qualcosa in mente", "scelgo io", "I already have something in mind", "my own")
+            .forEach { assertEquals(ItineraryRequests.Making.OWN, ItineraryRequests.making(it), it) }
+        listOf("sí", "no", "el segundo", "dos horas").forEach { assertNull(ItineraryRequests.making(it), it) }
+    }
+
+    @Test
+    fun `con muchos, tambien por su numero`() {
+        val ten = List(10) { saved("$it", place("$it", "Sitio")) }
+        listOf("el séptimo", "el número siete", "el siete", "number 7", "il settimo").forEach { assertEquals(6, ItineraryLibrary.choose(it, ten)?.index, it) }
+        assertNull(ItineraryLibrary.choose("iniciar alguno", ten))
+        assertNull(ItineraryLibrary.choose("quiero iniciar uno", ten))
     }
 
     @Test
@@ -125,5 +147,15 @@ class ItineraryLibraryTest {
         assertEquals(listOf(gallery, abbey), ItineraryDesigner.highlights(all, ranking, emptySet()))
         // Quien pide arte sí quiere los dos.
         assertEquals(listOf(gallery, portraits, abbey), ItineraryDesigner.highlights(all, ranking, setOf(Interest.ART)))
+    }
+
+    @Test
+    fun `un recorrido se elige por su nombre, y se piden otros`() {
+        val named = two.zip(listOf("Cartagena en voz baja", "Piedra, poder y traición")) { item, title -> item.copy(proposal = item.proposal.copy(title = title)) }
+        assertEquals(ItineraryLibrary.Choice(0, ItineraryLibrary.Action.OPEN), ItineraryLibrary.choose("en voz baja", named))
+        assertEquals(ItineraryLibrary.Choice(1, ItineraryLibrary.Action.OPEN), ItineraryLibrary.choose("el de la traición", named))
+        assertEquals(ItineraryLibrary.Choice(1, ItineraryLibrary.Action.START), ItineraryLibrary.choose("empieza el del castillo", named))
+        listOf("busca otros", "ninguno", "quiero ver otros recorridos", "altri percorsi", "show me other routes").forEach { assertTrue(ItineraryRequests.wantsOthers(it), it) }
+        listOf("el segundo", "el de la traición", "sí", "vamos").forEach { assertFalse(ItineraryRequests.wantsOthers(it), it) }
     }
 }

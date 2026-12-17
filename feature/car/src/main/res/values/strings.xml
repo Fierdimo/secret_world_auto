@@ -79,4 +79,56 @@
     <string name="car_pick_food">Where to eat</string>
     <string name="car_offline">No connection</string>
     <string name="car_offline_detail">Places will appear once the signal is back</string>
+    <string name="car_routes">Choose your route</string>
+    <string name="car_other_routes">Other routes</string>
+    <string-array name="theme_essential">
+        <item formatted="false">The stars of %1$s</item>
+        <item formatted="false">%1$s at its grandest</item>
+        <item formatted="false">What everyone remembers of %1$s</item>
+    </string-array>
+    <string-array name="theme_icon">
+        <item formatted="false">%2$s and its secrets</item>
+        <item formatted="false">An icon and its neighbours</item>
+        <item formatted="false">%2$s, and what few people see</item>
+    </string-array>
+    <string-array name="theme_secret">
+        <item formatted="false">%1$s in a whisper</item>
+        <item formatted="false">What %1$s doesn\'t boast about</item>
+        <item formatted="false">Away from the spotlight</item>
+    </string-array>
+    <string-array name="theme_quarter">
+        <item formatted="false">Just around the corner</item>
+        <item formatted="false">One corner of %1$s, unhurried</item>
+        <item formatted="false">Few steps, many stories</item>
+    </string-array>
+    <string-array name="theme_art">
+        <item formatted="false">%1$s through an artist\'s eyes</item>
+        <item formatted="false">Master hands</item>
+        <item formatted="false">Works that look back at you</item>
+    </string-array>
+    <string-array name="theme_sacred">
+        <item formatted="false">Where %1$s lowers its voice</item>
+        <item formatted="false">Stone, light and silence</item>
+        <item formatted="false">Under the vaults of %1$s</item>
+    </string-array>
+    <string-array name="theme_green">
+        <item formatted="false">%1$s in the open air</item>
+        <item formatted="false">A breather in %1$s</item>
+        <item formatted="false">Among gardens and fountains</item>
+    </string-array>
+    <string-array name="theme_power">
+        <item formatted="false">Those who ruled %1$s</item>
+        <item formatted="false">Battles, crowns and betrayals</item>
+        <item formatted="false">The price of power</item>
+    </string-array>
+    <string-array name="theme_mystery">
+        <item formatted="false">What %1$s whispers</item>
+        <item formatted="false">Legends and shadows of %1$s</item>
+        <item formatted="false">Beneath the surface</item>
+    </string-array>
+    <string-array name="theme_local">
+        <item formatted="false">%1$s as its people live it</item>
+        <item formatted="false">Taverns, shops and films</item>
+        <item formatted="false">The life of %1$s</item>
+    </string-array>
 </resources>

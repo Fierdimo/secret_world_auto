@@ -8,6 +8,7 @@ import com.secretworld.auto.core.data.PlaceNotes
 import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.PlaceReader
 import com.secretworld.auto.domain.VoiceLanguage
+import com.secretworld.auto.feature.car.CarLaunch
 import com.secretworld.auto.feature.car.CarSettings
 import com.secretworld.auto.feature.voice.Gemma4Download
 import com.secretworld.auto.feature.voice.RemoteLanguageModel
@@ -17,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -30,6 +33,8 @@ internal class Reading(private val context: Context, private val scope: Coroutin
     private val model = RemoteLanguageModel(context)
     private val reader = PlaceReader(model)
     private var closing: Job? = null
+    /** De uno en uno: dos pantallas pedían a la vez el mismo lugar y se leía dos veces. */
+    private val turn = Mutex()
     private val facts = mutableStateMapOf<String, String>()
 
     private val available: Boolean
@@ -51,24 +56,30 @@ internal class Reading(private val context: Context, private val scope: Coroutin
     suspend fun learn(places: List<Place>) {
         for (place in places) {
             if (notes.fact(place.id, language) != null) continue
-            val found = ask("dato") { reader.fact(place, language) } ?: return
-            val text = found.getOrNull().orEmpty()
-            notes.fact(place.id, language, text)
-            facts[place.id] = text
+            turn.withLock {
+                if (notes.fact(place.id, language) != null) return@withLock
+                val found = ask("dato") { reader.fact(place, language) } ?: return
+                val text = found.getOrNull().orEmpty()
+                notes.fact(place.id, language, text)
+                facts[place.id] = text
+            }
         }
     }
 
     /** Si un lugar no es para niños pequeños. Sin modelo, o si no lo sabe, vale. */
-    suspend fun unfit(place: Place): Boolean {
+    suspend fun unfit(place: Place): Boolean = turn.withLock {
         notes.unfit(place.id)?.let { return it }
         val unfit = ask("niños") { reader.unfitForChildren(place) }?.getOrNull() ?: return false
         notes.unfit(place.id, unfit)
-        return unfit
+        unfit
     }
 
-    /** `null` si no hay modelo o falló: lo que falte se lee otro día. */
+    /**
+     * `null` si no hay modelo o falló: lo que falte se lee otro día. Tampoco con el
+     * coche conectado: el modelo es uno, y allí hace falta para entender la voz.
+     */
     private suspend fun <T> ask(what: String, question: suspend () -> T): Result<T>? {
-        if (!open()) return null
+        if (CarLaunch.connected || !open()) return null
         closing?.cancel()
         val started = SystemClock.elapsedRealtime()
         return try {

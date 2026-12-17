@@ -37,9 +37,15 @@ class CatalogueRepository(
     private val ownLanguageOnly: Boolean = false,
     /**
      * Todo lo que tiene Secret World en la zona, en el idioma de quien mira y lo
-     * más visto primero: el teléfono. El coche pide solo lo más cercano.
+     * más visto primero: el teléfono y el coche de Android Auto. Pleos pide solo lo más cercano.
      */
     private val everything: Boolean = false,
+    /**
+     * Quien pregunta se mueve. Con [everything] son hasta 1,6 MB cada vez: lo de
+     * Secret World se pide desde el centro de su cuadrícula, de unos 5 km, y
+     * mientras no se sale de ella vale lo ya guardado.
+     */
+    private val moving: Boolean = false,
 ) : NarrationTextSource {
 
     /**
@@ -128,15 +134,16 @@ class CatalogueRepository(
         radiusKm: Int,
         language: VoiceLanguage,
         onFirst: (List<Place>) -> Unit,
-    ): kotlin.Result<List<Place>> =
-        cached(position, if (everything) "sworld-${radiusKm}km" else "catalogue", language) {
+    ): kotlin.Result<List<Place>> {
+        val center = if (moving) position.snapped() else position
+        return cached(center, if (everything) "sworld-${radiusKm}km" else "catalogue", language) {
             withContext(Dispatchers.IO) {
                 suspend fun page(number: Int) = api.placesNearby(
                     lang = language.code.takeIf { everything },
                     PlacesRequest(
                         page = number,
-                        lat = position.latitude,
-                        long = position.longitude,
+                        lat = center.latitude,
+                        long = center.longitude,
                         perPage = if (everything) ALL_PER_PAGE else PlacesRequest.PER_PAGE,
                         maxRange = radiusKm,
                         lang = language.code,
@@ -153,6 +160,9 @@ class CatalogueRepository(
                 read((start.data + rest).distinctBy { it.oid })
             }
         }
+    }
+
+    private fun Coordinates.snapped() = Coordinates(Math.round(latitude / GRID_DEGREES) * GRID_DEGREES, Math.round(longitude / GRID_DEGREES) * GRID_DEGREES)
 
     private fun Result.with(around: WikipediaPlaces.Around?, position: Coordinates, radiusKm: Int, language: VoiceLanguage): Result = when {
         around != null && around.places.isNotEmpty() -> merge(this, around, position, radiusKm, language)
@@ -257,6 +267,7 @@ class CatalogueRepository(
         /** El servidor no comprime: las 219 de Roma son 1,2 MB, y de cien en cien se ve algo en la mitad de tiempo. */
         const val ALL_PER_PAGE = 100
         const val MAX_PAGES = 3
+        const val GRID_DEGREES = 0.05
         /** «El Big Ben» y «Big Ben» son el mismo. */
         val ARTICLE = Regex("^(el|la|los|las|il|lo|i|gli|le|the) |^l['’]")
         /** Más lejos que esto, un lugar no es "de alrededor" para nadie. */

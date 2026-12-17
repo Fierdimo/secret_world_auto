@@ -258,7 +258,7 @@ internal fun TripsSheet(place: Place, trips: List<SavedItinerary>, covers: Map<S
                     Candidate(
                         covers[trip.id] ?: stops.first(),
                         trip.proposal.name,
-                        listOfNotNull(cityOf(trip.proposal), stopCount(trip.proposal)).joinToString(" · "),
+                        listOfNotNull(trip.proposal.city, stopCount(trip.proposal)).joinToString(" · "),
                         added,
                     ) {
                         // Deshacer el que se acaba de crear es no crearlo.

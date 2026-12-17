@@ -1,8 +1,14 @@
 package com.secretworld.auto.core.data
 
 import android.content.Context
+import com.secretworld.auto.domain.Experience
+import com.secretworld.auto.domain.Experiences
+import com.secretworld.auto.domain.ItineraryRequest
 import com.secretworld.auto.domain.PastProposal
+import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.Theme
+import com.secretworld.auto.domain.TravellerProfile
+import com.secretworld.auto.domain.Travellers
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
@@ -35,6 +41,30 @@ class Proposals(context: Context) {
     fun dropped(): Set<String> = prefs.getStringSet(DROPPED, emptySet()).orEmpty()
 
     fun drop(stops: Set<String>) = prefs.edit().putStringSet(DROPPED, HashSet(dropped() + stops)).apply()
+
+    /** @param turn qué título de los de su idea le toca. */
+    class Route(val experience: Experience, val turn: Int)
+
+    /** Varios recorridos que no se hayan propuesto antes; desde ahora, propuestos. Ver [Experiences]. */
+    fun propose(
+        places: List<Place>,
+        found: CatalogueRepository.Result?,
+        request: ItineraryRequest,
+        profile: TravellerProfile,
+        startMinute: Int,
+        saved: List<Set<String>>,
+        travellers: Travellers,
+    ): List<Route> {
+        val past = past()
+        val made = Experiences.propose(
+            places, found?.ranking.orEmpty(), found?.editorial.orEmpty(), request, profile, startMinute,
+            past = past, saved = saved, dropped = dropped(), travellers = travellers,
+        )
+        remember(made.map { e -> PastProposal(e.theme, e.proposal.stops.mapTo(HashSet()) { it.id }) })
+        val here = places.mapTo(HashSet()) { it.id }
+        val salt = salt
+        return made.map { e -> Route(e, salt + past.count { old -> old.theme == e.theme && old.stops.any(here::contains) }) }
+    }
 
     private companion object {
         const val FILE = "proposals"

@@ -168,13 +168,16 @@ class ItineraryScreen internal constructor(
         // El sitio de título; la hora debajo, en color: los títulos no lo admiten.
         val start = plan.arrivals.firstOrNull()?.let(::clock)
         val firstRow = Row.Builder().setTitle(first.name)
-        start?.let { firstRow.addText(timeColored(carContext.getString(R.string.car_starts_at, it))) }
+        // Con nombre, arriba va el nombre; cuántas son y cuánto dura, con las horas.
+        val named = plan.title != null
+        val stops = carContext.resources.getQuantityString(R.plurals.car_stops, plan.stops.size, plan.stops.size)
+        start?.let { firstRow.addText(timeColored(listOfNotNull(carContext.getString(R.string.car_starts_at, it), stops.takeIf { named }).joinToString(" · "))) }
         pane.addRow(firstRow.build())
         plan.meal?.let { pane.addRow(mealRow(plan, it)) }
         if (plan.stops.size > 1) {
             val end = plan.arrivals.lastOrNull()?.let { a -> clock(a + (plan.stays.lastOrNull() ?: 0)) }
             val lastRow = Row.Builder().setTitle(last.name)
-            end?.let { lastRow.addText(timeColored(carContext.getString(R.string.car_ends_at, it))) }
+            end?.let { lastRow.addText(timeColored(listOfNotNull(carContext.getString(R.string.car_ends_at, it), shortDuration(plan.minutes).takeIf { named }).joinToString(" · "))) }
             pane.addRow(lastRow.build())
         }
         pane.addAction(
@@ -191,7 +194,7 @@ class ItineraryScreen internal constructor(
                 .build(),
         )
         return PaneTemplate.Builder(pane.build())
-            .setHeader(header.setTitle(summary()).build())
+            .setHeader(header.setTitle(plan.title ?: summary()).build())
             .build()
     }
 

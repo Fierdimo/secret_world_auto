@@ -657,26 +657,63 @@ object Phrasebook {
         )
     }
 
-    /**
-     * Los guardados, de viva voz: conduciendo no se lee una lista. Cada uno por
-     * su primera parada, que es como se recuerda, y la pregunta de cuál.
-     */
-    fun savedItineraries(c: Context, saved: List<SavedItinerary>): String {
-        val names = saved.take(MAX_SAVED_SPOKEN).map { item ->
-            val first = shortName(item.proposal.stops.first())
-            val count = item.proposal.stops.size
-            c.say(
-                en = "the one starting at $first, $count ${if (count == 1) "stop" else "stops"}",
-                es = "el que empieza en $first, de $count ${if (count == 1) "parada" else "paradas"}",
-                it = "quello che parte da $first, di $count ${if (count == 1) "tappa" else "tappe"}",
-            )
-        }
-        return c.say(
-            en = "You have ${saved.size} saved: ${joined(c, names)}. Which one shall we start?",
-            es = "Tienes ${saved.size} guardados: ${joined(c, names)}. ¿Cuál empezamos?",
-            it = "Ne hai ${saved.size} salvati: ${joined(c, names)}. Quale iniziamo?",
+    /** Cuántos hay, sin leerlos: ya se ven en la lista. */
+    fun savedItineraries(c: Context, saved: List<SavedItinerary>): String = if (saved.size == 1) {
+        c.say(
+            en = "You have one saved itinerary. Would you like to start it or create a new one?",
+            es = "Tienes un itinerario guardado. ¿Quieres iniciarlo o crear uno nuevo?",
+            it = "Hai un itinerario salvato. Vuoi iniziarlo o crearne uno nuovo?",
+        )
+    } else {
+        c.say(
+            en = "You have ${saved.size} saved itineraries. Would you like to start one or create a new one?",
+            es = "Tienes ${saved.size} itinerarios guardados. ¿Quieres iniciar alguno o crear uno nuevo?",
+            it = "Hai ${saved.size} itinerari salvati. Vuoi iniziarne uno o crearne uno nuovo?",
         )
     }
+
+    /** Quiere empezar uno de varios, sin decir cuál. */
+    fun whichSaved(c: Context): String = c.say(
+        en = "Which one? Tell me its name or its number.",
+        es = "¿Cuál? Dime su nombre o su número.",
+        it = "Quale? Dimmi il nome o il numero.",
+    )
+
+    /** Quiere uno nuevo: si se le proponen o ya sabe por dónde. */
+    fun howToCreate(c: Context): String = c.say(
+        en = "Shall I suggest a few, or did you already have something in mind?",
+        es = "¿Te sugiero algunos o ya tenías algo pensado?",
+        it = "Te ne suggerisco qualcuno o avevi già qualcosa in mente?",
+    )
+
+    fun noneSavedYet(c: Context): String = c.say(
+        en = "You have no saved itineraries yet. ",
+        es = "Todavía no tienes itinerarios guardados. ",
+        it = "Non hai ancora itinerari salvati. ",
+    ) + howToCreate(c)
+
+    /** Ya lo tiene pensado: por qué sitio empieza. */
+    fun firstStop(c: Context): String = c.say(
+        en = "Great. Which place shall we start with?",
+        es = "Perfecto. ¿Con qué lugar empezamos?",
+        it = "Perfetto. Da quale luogo iniziamo?",
+    )
+
+    /** Varios recorridos para elegir: cómo se llama cada uno y cuánto dura. */
+    fun routes(c: Context, routes: List<SavedItinerary>): String {
+        val names = routes.take(MAX_SAVED_SPOKEN).map { "${it.proposal.name}, ${spokenDuration(it.proposal.minutes * 60.0, c.language)}" }
+        return c.say(
+            en = "I have ${routes.size} routes: ${joined(c, names)}. Which one would you like?",
+            es = "Tengo ${routes.size} recorridos: ${joined(c, names)}. ¿Cuál te apetece?",
+            it = "Ho ${routes.size} percorsi: ${joined(c, names)}. Quale preferisci?",
+        )
+    }
+
+    fun noMoreRoutes(c: Context): String = c.say(
+        en = "There are no new routes left here.",
+        es = "No quedan recorridos nuevos por aquí.",
+        it = "Qui non ci sono altri percorsi nuovi.",
+    )
 
     /** Más de estos no se recuerdan al oírlos. */
     private const val MAX_SAVED_SPOKEN = 3

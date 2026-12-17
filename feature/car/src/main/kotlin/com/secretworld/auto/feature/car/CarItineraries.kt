@@ -1,14 +1,18 @@
 package com.secretworld.auto.feature.car
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import com.secretworld.auto.core.data.CatalogueRepository
 import com.secretworld.auto.core.data.MealFinder
 import com.secretworld.auto.core.data.NominatimAreas
 import com.secretworld.auto.core.data.OsmPlaceSearch
+import com.secretworld.auto.core.data.PlaceNotes
+import com.secretworld.auto.core.data.Proposals
 import com.secretworld.auto.core.data.SavedItineraries
 import com.secretworld.auto.core.data.TourStore
 import com.secretworld.auto.core.data.TravellerProfiles
+import com.secretworld.auto.domain.Company
 import com.secretworld.auto.domain.ConversationMemory
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.ItineraryConversation
@@ -24,15 +28,18 @@ import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.PlaceKinds
 import com.secretworld.auto.domain.SavedItinerary
 import com.secretworld.auto.domain.Tour
+import com.secretworld.auto.domain.Travellers
 import com.secretworld.auto.domain.VoiceCommand
 import com.secretworld.auto.domain.VoiceLanguage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalTime
 
 /**
@@ -46,9 +53,11 @@ import java.time.LocalTime
  * guardados y el perfil son los mismos ficheros que en Pleos.
  */
 class CarItineraries internal constructor(
-    context: Context,
+    private val context: Context,
     private val scope: CoroutineScope,
     private val catalogue: CatalogueRepository,
+    /** La ciudad entera y lo más conocido de ella, para los recorridos: lo mismo que usa el teléfono. */
+    private val city: CatalogueRepository,
     private val language: VoiceLanguage,
     private val memory: ConversationMemory,
     private val here: () -> Coordinates,
@@ -68,6 +77,9 @@ class CarItineraries internal constructor(
         fun ask(text: String)
 
         fun navigate(place: Place)
+
+        /** Enseña los sitios de alrededor, para elegir el primero de uno nuevo. */
+        fun pickStop()
 
         /** Todas las paradas que quedan, en orden, al navegador. */
         fun route(stops: List<Place>)
@@ -108,6 +120,25 @@ class CarItineraries internal constructor(
     /** Los guardados, mientras se elige uno. */
     val library: StateFlow<List<SavedItinerary>?> = _library.asStateFlow()
 
+    /** Un recorrido propuesto. @param anchor el sitio del que salió. */
+    data class Route(val anchor: Place, val item: SavedItinerary)
+
+    /** Los recorridos para elegir. @param searching se buscan otros. @param exhausted no quedan más. */
+    data class Routes(val all: List<Route>, val searching: Boolean = false, val exhausted: Boolean = false)
+
+    private val _routes = MutableStateFlow<Routes?>(null)
+    val routes: StateFlow<Routes?> = _routes.asStateFlow()
+
+    /** Lo que se acaba de preguntar para crear uno: cómo, o por qué sitio empieza. */
+    private enum class Creating { HOW, FIRST_STOP }
+
+    private var creating: Creating? = null
+
+    private val proposals = Proposals(context)
+    private val notes = PlaceNotes(context)
+    /** Lo que se pidió y desde dónde, para buscar otros. */
+    private var asked: Pair<ItineraryRequest, Coordinates>? = null
+
     /** El guardado que se está cambiando o recorriendo: los cambios van encima de él. */
     private var editingId: String? = null
     private var planJob: Job? = null
@@ -143,7 +174,11 @@ class CarItineraries internal constructor(
         // Con los guardados delante —o "empieza mi itinerario" sin nada pendiente—,
         // "el segundo" o "empieza el del castillo" eligen uno.
         // Con uno de ellos abierto a la vista, lo que se dice va con ese, no con la lista.
+        creating?.takeIf { _view.value == null }?.let { asked ->
+            hearCreating(asked, order, grammarSays, c)?.let { return it }
+        }
         val shelf = _library.value.takeIf { _view.value == null }
+        if (shelf != null && createsNew(order, grammarSays)) return askHow(c)
         if (shelf != null || (grammarSays == VoiceCommand.StartItinerary && !conversation.busy)) {
             val list = shelf ?: savedList()
             // En el coche la pregunta es cuál empezar: nombrar uno es empezarlo,
@@ -158,7 +193,14 @@ class CarItineraries internal constructor(
                     _library.value = null
                     return voice.sayBack(Phrasebook.stopped(c))
                 }
+                // «Sí» o «iniciar alguno», con varios: falta cuál.
+                shelf != null && list.size > 1 && (grammarSays == VoiceCommand.Yes || grammarSays == VoiceCommand.StartItinerary || ItineraryRequests.startsNow(order)) ->
+                    return voice.askBack(Phrasebook.whichSaved(c))
             }
+        }
+
+        _routes.value?.takeIf { _view.value == null && !it.searching }?.let { shown ->
+            hearRoutes(order, grammarSays, shown, c)?.let { return it }
         }
 
         // Las preguntas del recorrido: la historia al llegar, seguir, comer.
@@ -179,6 +221,96 @@ class CarItineraries internal constructor(
         return step(step, c)
     }
 
+    /** Un itinerario nuevo, sin decir nada más de él: si ya dice cómo («dos horas de iglesias»), se hace. */
+    private fun createsNew(order: String, grammarSays: VoiceCommand?): Boolean = when (grammarSays) {
+        VoiceCommand.BuildItinerary, is VoiceCommand.NavigateToNamed, is VoiceCommand.FindPlaces, is VoiceCommand.TakeMeThere -> false
+        is VoiceCommand.PlanItinerary -> grammarSays.request == ItineraryRequest()
+        else -> ItineraryRequests.creates(order)
+    }
+
+    private fun askHow(c: Phrasebook.Context): String {
+        creating = Creating.HOW
+        return voice.askBack(Phrasebook.howToCreate(c))
+    }
+
+    /** La respuesta a [creating]. `null` si no contesta a eso: se atiende como cualquier otra cosa. */
+    private fun hearCreating(asked: Creating, order: String, grammarSays: VoiceCommand?, c: Phrasebook.Context): String? {
+        val named = when (grammarSays) {
+            is VoiceCommand.TellMeAbout -> grammarSays.place
+            is VoiceCommand.ChooseAction -> grammarSays.place
+            is VoiceCommand.TakeMeThere -> grammarSays.place
+            is VoiceCommand.AddToItinerary -> grammarSays.place
+            else -> null
+        }
+        val how = ItineraryRequests.making(order)
+        val details = ItineraryRequests.details(order)
+        creating = null
+        return when {
+            // El sitio que tenía pensado, aunque solo se le preguntara cómo.
+            named != null -> addStop(named)
+            asked == Creating.FIRST_STOP && grammarSays is VoiceCommand.NavigateToNamed -> addNamed(listOfNotNull(grammarSays.name, grammarSays.area).joinToString(", "), c)
+            how == ItineraryRequests.Making.SUGGESTED || asked == Creating.HOW && grammarSays == VoiceCommand.Yes -> suggest()
+            grammarSays is VoiceCommand.PlanItinerary -> null
+            // «Unas iglesias, dos horas»: con eso ya se propone.
+            details.copy(area = null) != ItineraryRequest() -> {
+                _library.value = null
+                step(conversation.request(details, profiles.load()), c)
+            }
+            asked == Creating.HOW && how == ItineraryRequests.Making.OWN -> {
+                voice.pickStop()
+                startManual()
+                voice.askBack(Phrasebook.firstStop(c))
+            }
+            grammarSays == VoiceCommand.No || ItineraryRequests.refuses(order) -> {
+                _library.value = null
+                voice.sayBack(Phrasebook.stopped(c))
+            }
+            else -> {
+                // Ruido, o no se entendió: la pregunta sigue ahí.
+                if (grammarSays == null) creating = asked
+                null
+            }
+        }
+    }
+
+    /** Un sitio que no está entre los de alrededor: se busca por su nombre. */
+    private fun addNamed(name: String, c: Phrasebook.Context): String {
+        planJob?.cancel()
+        planJob = scope.launch {
+            val place = runCatching { areas.find(name, here(), within = null, language = language) }.getOrNull()?.firstOrNull()
+            when {
+                // Lo que se busca por nombre puede ser un café; aquí es una parada.
+                place != null -> addStop(place.copy(kind = null))
+                online() -> {
+                    creating = Creating.FIRST_STOP
+                    voice.ask(Phrasebook.itineraryAreaNotFound(c, name.replaceFirstChar { it.uppercase() }))
+                }
+                else -> voice.say(Phrasebook.offline(c))
+            }
+        }
+        return voice.sayBack(Phrasebook.lookingFor(c, name))
+    }
+
+    /** Con varios recorridos delante: cuál, otros, ninguno o un cambio en lo pedido. */
+    private fun hearRoutes(order: String, grammarSays: VoiceCommand?, shown: Routes, c: Phrasebook.Context): String? {
+        if (ItineraryRequests.wantsOthers(order)) return moreRoutes()
+        // Ir a otro sitio o buscar algo no es elegir, aunque se llame como un recorrido.
+        if (grammarSays is VoiceCommand.NavigateToNamed || grammarSays is VoiceCommand.FindPlaces) return null
+        val choice = ItineraryLibrary.choose(order, shown.all.map { it.item })
+        return when {
+            choice != null && choice.action != ItineraryLibrary.Action.DELETE -> pick(shown.all[choice.index], start = choice.action == ItineraryLibrary.Action.START, c)
+            grammarSays == VoiceCommand.No || ItineraryRequests.refuses(order) -> {
+                routesClosed()
+                voice.sayBack(Phrasebook.itineraryDiscarded(c))
+            }
+            // «Mejor dos horas», «sin iglesias».
+            grammarSays == null -> asked?.first?.let { before ->
+                before.plus(ItineraryRequests.details(order)).takeIf { it != before }?.let { step(conversation.request(it, profiles.load()), c) }
+            }
+            else -> null
+        }
+    }
+
     /** Las órdenes de itinerario. `null` si no es una de ellas o no toca ahora. */
     fun obey(command: VoiceCommand, c: Phrasebook.Context): String? = when (command) {
         is VoiceCommand.PlanItinerary -> step(conversation.request(command.request, profiles.load()), c)
@@ -187,14 +319,14 @@ class CarItineraries internal constructor(
         VoiceCommand.StartItinerary -> {
             val list = savedList()
             when (list.size) {
-                0 -> voice.sayBack(Phrasebook.noSavedItinerary(c))
+                0 -> openLibrary(list, c)
                 1 -> choose(list, ItineraryLibrary.Choice(0, ItineraryLibrary.Action.START), c)
-                else -> openLibrary(list, c)
+                else -> openLibrary(list, c, Phrasebook.whichSaved(c))
             }
         }
         VoiceCommand.ShowItineraries -> {
             val list = savedList()
-            if (list.isEmpty()) voice.sayBack(Phrasebook.noSavedItinerary(c)) else openLibrary(list, c)
+            openLibrary(list, c)
         }
         is VoiceCommand.AddToItinerary -> add(command.place, c)
         VoiceCommand.ForgetProfile -> {
@@ -256,14 +388,7 @@ class CarItineraries internal constructor(
      * «Itinerarios» tocado en el mapa: los guardados en pantalla, aunque no haya
      * ninguno, que desde ahí también se empieza uno nuevo.
      */
-    fun showLibrary(): String {
-        val list = savedList()
-        if (list.isNotEmpty()) return openLibrary(list, context())
-        planJob?.cancel()
-        _question.value = null
-        _library.value = list
-        return voice.sayBack(Phrasebook.noSavedItinerary(context()))
-    }
+    fun showLibrary(): String = openLibrary(savedList(), context())
 
     /** Uno de los guardados, tocado: a la vista con su recorrido, pendiente de empezar. */
     fun openSaved(index: Int): String? {
@@ -274,17 +399,56 @@ class CarItineraries internal constructor(
 
     /** «Nuevo sugerido»: pregunta lo que falte (tiempo, gustos) y lo propone. */
     fun suggest(): String? {
+        creating = null
         _library.value = null
         return obey(VoiceCommand.BuildItinerary, context())
+    }
+
+    /** Un recorrido propuesto, tocado: a la vista, pendiente de guardarlo o empezarlo. */
+    fun pickRoute(index: Int): String? = _routes.value?.all?.getOrNull(index)?.let { pick(it, start = false, context()) }
+
+    /** «Ver otros recorridos». */
+    fun moreRoutes(): String {
+        val c = context()
+        val shown = _routes.value
+        val (request, from) = asked ?: return ""
+        if (shown == null || shown.searching) return ""
+        _routes.value = shown.copy(searching = true)
+        planJob?.cancel()
+        planJob = scope.launch {
+            val started = SystemClock.elapsedRealtime()
+            val made = routesFor(from, request)
+            // Con todo ya en el teléfono sale al instante: que dé tiempo a decir que se buscan.
+            delay(PLANNING_MS - (SystemClock.elapsedRealtime() - started))
+            if (made.isEmpty()) {
+                _routes.value = shown.copy(exhausted = true)
+                voice.ask(Phrasebook.noMoreRoutes(c))
+            } else {
+                offer(made, c)
+            }
+        }
+        return voice.sayBack(Phrasebook.planningItinerary(c))
+    }
+
+    /** Se cerraron los recorridos con «atrás». */
+    fun routesClosed() {
+        if (_routes.value?.searching == true) planJob?.cancel()
+        _routes.value = null
+        if (_view.value == null) backToTour()
     }
 
     /** «Nuevo a mano»: se cierra la lista; las paradas se eligen de [candidates]. */
     fun startManual() {
         _library.value = null
+        // También se puede decir.
+        creating = Creating.FIRST_STOP
     }
 
     /** Un sitio elegido a mano: empieza un itinerario con él, o lo añade al de la vista. */
-    fun addStop(place: Place): String? = obey(VoiceCommand.AddToItinerary(place), context())
+    fun addStop(place: Place): String? {
+        creating = null
+        return obey(VoiceCommand.AddToItinerary(place), context())
+    }
 
     /** Lo que se puede añadir a mano: lo de alrededor que no esté ya, del más cercano al más lejano. */
     fun candidates(): List<Place> {
@@ -302,6 +466,7 @@ class CarItineraries internal constructor(
 
     /** Se cerró la lista de guardados con «atrás». */
     fun libraryClosed() {
+        creating = null
         _library.value = null
     }
 
@@ -312,7 +477,12 @@ class CarItineraries internal constructor(
     fun dismissed() {
         if (_view.value?.tour != null) return
         conversation.reset()
-        // Se miraba otro con uno en marcha: el que sigue es el que está en marcha.
+        // Vino de los recorridos propuestos: se vuelve a ellos.
+        if (_routes.value != null) _view.value = null else backToTour()
+    }
+
+    /** Se miraba otro con uno en marcha: el que sigue es el que está en marcha. */
+    private fun backToTour() {
         _view.value = tour?.let { now -> plan?.let { View(it, now, moment(), mealNext(now)) } }
     }
 
@@ -326,6 +496,7 @@ class CarItineraries internal constructor(
 
     private fun step(step: ItineraryConversation.Step, c: Phrasebook.Context): String = when (step) {
         is ItineraryConversation.Step.Ask -> {
+            _routes.value = null
             _question.value = if (ItineraryRequest.Missing.TIME in step.missing) Question.TIME else Question.INTERESTS
             voice.askBack(Phrasebook.askItinerary(c, step.missing))
         }
@@ -338,6 +509,7 @@ class CarItineraries internal constructor(
             // Un cambio a uno guardado se guarda al momento: es ese mismo.
             editingId?.let { saved.save(it, step.proposal) }
             _library.value = null
+            _routes.value = null
             _view.value = View(step.proposal, tour = null)
             memory.listed(step.proposal.stops)
             seekFood(step.proposal)
@@ -346,11 +518,13 @@ class CarItineraries internal constructor(
         is ItineraryConversation.Step.Save -> {
             // Confirmado no es arrancado: se guarda y se pregunta si empezar ya.
             keep(step.proposal)
+            _routes.value = null
             _view.value = View(step.proposal, tour = null)
             voice.askBack(Phrasebook.itinerarySaved(c))
         }
         is ItineraryConversation.Step.Start -> {
             _library.value = null
+            _routes.value = null
             keep(step.proposal)
             start(step.proposal)
             val first = step.proposal.stops.first()
@@ -362,12 +536,14 @@ class CarItineraries internal constructor(
         }
         is ItineraryConversation.Step.Shelved -> {
             _library.value = null
+            _routes.value = null
             keep(step.proposal)
             _view.value = null
             voice.sayBack(Phrasebook.itineraryShelved(c))
         }
         ItineraryConversation.Step.Discarded -> {
             _library.value = null
+            _routes.value = null
             _view.value = null
             voice.sayBack(Phrasebook.itineraryDiscarded(c))
         }
@@ -379,7 +555,9 @@ class CarItineraries internal constructor(
         // Uno nuevo: al confirmarlo se guarda aparte, no encima del que se viera antes.
         editingId = null
         _question.value = Question.PLANNING
+        _routes.value = null
         planJob = scope.launch {
+            val started = SystemClock.elapsedRealtime()
             val from = request.area?.let { name ->
                 val area = runCatching { areas.locate(name, here(), language) }.getOrNull()
                 if (area == null) {
@@ -390,13 +568,23 @@ class CarItineraries internal constructor(
                 }
                 area.position
             } ?: here()
+            asked = request to from
+            // Lo concreto («castillos») no es una idea de las de aquí: eso lo busca el otro.
+            val made = if (request.mentions.isEmpty()) routesFor(from, request) else emptyList()
+            if (made.size > 1) {
+                delay(PLANNING_MS - (SystemClock.elapsedRealtime() - started))
+                _view.value = null
+                offer(made, c)
+                _question.value = null
+                return@launch
+            }
             val candidates = runCatching { catalogue.nearby(from, language = language).around(from) }
                 .onFailure { Log.w(TAG, "catálogo para el itinerario: $it") }
                 .getOrDefault(emptyList())
                 // Lo que se narra tiene que estar en el idioma del conductor: en el
                 // coche no hay modelo que traduzca.
                 .filter { it.contentLanguage == null || it.contentLanguage == language }
-            val proposal = meals.complete(ItineraryDesigner.plan(from, candidates, request, profiles.load(), nowMinute()))
+            val proposal = meals.complete(made.singleOrNull()?.item?.proposal ?: ItineraryDesigner.plan(from, candidates, request, profiles.load(), nowMinute()))
             Log.i(TAG, "$request → ${proposal.stops.size} paradas, ${proposal.minutes} min, comida tras ${proposal.mealAfter} en ${proposal.meal?.place?.name ?: proposal.meal}")
             if (proposal.stops.isEmpty()) {
                 conversation.reset()
@@ -410,6 +598,51 @@ class CarItineraries internal constructor(
             memory.listed(proposal.stops)
             voice.ask(Phrasebook.proposeItinerary(c, proposal))
         }
+    }
+
+    /**
+     * Varios recorridos con su idea, los mismos que en el teléfono y sin repetir
+     * lo ya propuesto allí. Ninguno si en la ciudad no hay de qué, o si se está lejos.
+     */
+    private suspend fun routesFor(from: Coordinates, request: ItineraryRequest): List<Route> {
+        val found = runCatching { city.nearby(from, CITY_KM, language) }.onFailure { Log.w(TAG, "la ciudad, para los recorridos: $it") }.getOrNull()
+        val places = found?.around(from, CITY_KM * 1_000.0).orEmpty()
+            .filter { (it.contentLanguage == null || it.contentLanguage == language) && !PlaceKinds.isCityGuide(it) }
+        val profile = profiles.load()
+        val now = nowMinute()
+        val made = withContext(Dispatchers.Default) {
+            val unfit = if (profile.company == Company.CHILDREN) notes.unfit() else emptySet()
+            proposals.propose(
+                places, found, request.withProfile(profile), profile.copy(visited = profile.visited + unfit), now,
+                saved = saved.planned().map { trip -> trip.proposal.stops.mapTo(HashSet()) { it.id } },
+                // Con quién viaja y si anda poco, lo que dijo en el teléfono.
+                travellers = Travellers(profile.company, firstTime = null, easy = profile.easy),
+            )
+        }
+        Log.i(TAG, "$request → ${made.size} recorridos de ${places.size} sitios: ${made.joinToString { it.experience.theme.name }}")
+        return made.mapIndexed { index, route ->
+            // Con lo que se tarda en llegar al primero desde donde se está.
+            val plan = route.experience.proposal.copy(from = from, request = request, title = routeTitle(context, route))
+            Route(route.experience.anchor, SavedItinerary("$index", 0, ItineraryDesigner.rebuild(plan, plan.stops, plan.stays)))
+        }
+    }
+
+    /** Los recorridos, a la vista y dichos: cuál. */
+    private fun offer(made: List<Route>, c: Phrasebook.Context) {
+        _routes.value = Routes(made)
+        voice.ask(Phrasebook.routes(c, made.map { it.item }))
+    }
+
+    private fun pick(route: Route, start: Boolean, c: Phrasebook.Context): String {
+        val proposal = route.item.proposal
+        // Aún no está guardado: si se guarda, aparte de lo que se viera antes.
+        editingId = null
+        if (start) return step(ItineraryConversation.Step.Start(proposal), c)
+        conversation.proposed(proposal)
+        _view.value = View(proposal, tour = null)
+        memory.listed(proposal.stops)
+        seekFood(proposal)
+        return voice.askBack(Phrasebook.proposeItinerary(c, proposal))
     }
 
     /** Busca dónde comer en uno que ya está a la vista —cambiado o guardado—, sin hacerlo esperar. */
@@ -450,6 +683,7 @@ class CarItineraries internal constructor(
         conversation.edited(ItineraryEdit.Add(place, atEnd = true))?.let { return step(it, c) }
         editingId = null
         _library.value = null
+        _routes.value = null
         val proposal = ItineraryDesigner.startedWith(place, here(), nowMinute())
         conversation.proposed(proposal)
         _view.value = View(proposal, tour = null)
@@ -466,16 +700,19 @@ class CarItineraries internal constructor(
         saved.save(id, proposal)
     }
 
-    /** Los guardados en pantalla y, sobre todo, dichos: cuál empezar. */
-    private fun openLibrary(list: List<SavedItinerary>, c: Phrasebook.Context): String {
+    /** Los guardados en pantalla; de viva voz, cuántos hay y qué hacer con ellos. Sin ninguno, cómo hacer el primero. */
+    private fun openLibrary(list: List<SavedItinerary>, c: Phrasebook.Context, ask: String = Phrasebook.savedItineraries(c, list)): String {
         planJob?.cancel()
         _question.value = null
+        _routes.value = null
         _library.value = list
-        return voice.askBack(Phrasebook.savedItineraries(c, list))
+        creating = if (list.isEmpty()) Creating.HOW else null
+        return voice.askBack(if (list.isEmpty()) Phrasebook.noneSavedYet(c) else ask)
     }
 
     /** Lo elegido de los guardados: empezarlo, verlo o borrarlo. */
     private fun choose(list: List<SavedItinerary>, choice: ItineraryLibrary.Choice, c: Phrasebook.Context): String {
+        creating = null
         val item = list[choice.index]
         return when (choice.action) {
             ItineraryLibrary.Action.START -> {
@@ -729,6 +966,10 @@ class CarItineraries internal constructor(
 
     private companion object {
         const val TAG = "SWItinerary"
+        /** Un recorrido no sale de la ciudad. El mismo radio que en el teléfono: así lo guardado vale para los dos. */
+        const val CITY_KM = 8
+        /** Lo que se tarda en decir que se está pensando. */
+        const val PLANNING_MS = 1_500L
 
         /** A esta distancia de la parada se da por llegado: el GPS de un coche no afina más. */
         const val ARRIVAL_METERS = 150.0

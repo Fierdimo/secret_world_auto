@@ -56,6 +56,8 @@ class SecretWorldSession : Session() {
     private var map: CarMap? = null
     private var savedScreen: SavedItinerariesScreen? = null
     private var foundScreen: FoundScreen? = null
+    private var routesScreen: RoutesScreen? = null
+    private var pickerScreen: Screen? = null
     private var questionScreen: ItineraryQuestionScreen? = null
 
     private fun screens() = carContext.getCarService(ScreenManager::class.java)
@@ -100,6 +102,9 @@ class SecretWorldSession : Session() {
             lifecycle.currentStateFlow.first { it.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
             companion.itinerary.collect { view ->
                 if (view != null) {
+                    // Elegida la primera parada, de palabra o tocando: la lista sobra.
+                    pickerScreen?.finish()
+                    pickerScreen = null
                     // Quedó a medias la última vez: lo ofrece la tarjeta de inicio.
                     if (!view.resumed) openItinerary()
                 } else {
@@ -117,6 +122,17 @@ class SecretWorldSession : Session() {
                 } else {
                     savedScreen?.let { it.closing = true; it.finish() }
                     savedScreen = null
+                }
+            }
+        }
+        // Los recorridos que se proponen, mientras se elige uno.
+        lifecycleScope.launch {
+            companion.routes.map { it != null }.distinctUntilChanged().collect { shown ->
+                if (shown) {
+                    if (routesScreen == null) routesScreen = RoutesScreen(carContext, companion, images, map).also(screens()::push)
+                } else {
+                    routesScreen?.let { it.closing = true; it.finish() }
+                    routesScreen = null
                 }
             }
         }
@@ -160,6 +176,11 @@ class SecretWorldSession : Session() {
             override fun route(stops: List<Place>) {
                 CarNavigation.route(carContext, stops)
             }
+            override fun pickStop() {
+                pickerScreen?.finish()
+                pickerScreen = stopPicker(carContext, companion, images, ::talk, map).also(screens()::push)
+            }
+
             override fun search(query: String) = CarNavigation.search(carContext, query)
             override fun listenAgain() = listen()
         }

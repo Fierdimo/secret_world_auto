@@ -38,8 +38,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.secretworld.auto.domain.Experience
 import com.secretworld.auto.domain.Theme
+import com.secretworld.auto.feature.car.routeTitle
 import com.secretworld.auto.feature.car.shortDuration
 
 /**
@@ -91,7 +92,7 @@ internal fun OptionsPage(model: PlanModel, onPick: () -> Unit, onBack: () -> Uni
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 shown.all.forEach { option ->
-                    val title = titleOf(option)
+                    val title = routeTitle(LocalContext.current, option)
                     OptionCard(option.experience, title, model.reading.fact(option.experience.anchor), Modifier.graphicsLayer { alpha = lit.value }, enabled = !model.renewing) {
                         model.choose(option, title)
                         onPick()
@@ -170,28 +171,6 @@ private fun Fitting(text: String, lines: Int, style: TextStyle, color: Color) {
     )
 }
 
-/** Cada idea tiene varios títulos: la segunda vez no se llama igual. Los que nombran lo que no se sabe, o no cabe, no valen. */
-@Composable
-private fun titleOf(option: PlanModel.Option): String {
-    val city = cityOf(option.experience.proposal)
-    val anchor = option.experience.anchor.name.trim().takeIf { it.length <= SHORT_NAME }
-    val all = stringArrayResource(titlesOf(option.experience.theme)).filter { (city != null || "%1\$s" !in it) && (anchor != null || "%2\$s" !in it) }
-    return all[option.turn % all.size].replace("%1\$s", city.orEmpty()).replace("%2\$s", anchor.orEmpty()).replaceFirstChar { it.titlecase() }
-}
-
-private fun titlesOf(theme: Theme): Int = when (theme) {
-    Theme.ESSENTIAL -> R.array.theme_essential
-    Theme.ICON -> R.array.theme_icon
-    Theme.SECRET -> R.array.theme_secret
-    Theme.QUARTER -> R.array.theme_quarter
-    Theme.ART -> R.array.theme_art
-    Theme.SACRED -> R.array.theme_sacred
-    Theme.GREEN -> R.array.theme_green
-    Theme.POWER -> R.array.theme_power
-    Theme.MYSTERY -> R.array.theme_mystery
-    Theme.LOCAL -> R.array.theme_local
-}
-
 private fun hookOf(theme: Theme): Int = when (theme) {
     Theme.ESSENTIAL -> R.string.hook_essential
     Theme.ICON -> R.string.hook_icon
@@ -210,5 +189,3 @@ private val SHADE = Brush.verticalGradient(0f to Night.copy(alpha = 0.1f), 0.28f
 /** Dos líneas de título, dos del dato y dos de paradas. Sueltas: Android agranda menos lo que ya es grande, y sumadas no crecerían. */
 private val LINES = listOf(28.sp, 28.sp, 22.sp, 22.sp, 18.sp, 18.sp)
 private const val OPTION_PHOTO_PX = 1080
-/** Un nombre más largo no cabe en un título. */
-private const val SHORT_NAME = 24

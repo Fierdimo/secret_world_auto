@@ -83,10 +83,7 @@ class SavedItinerariesScreen internal constructor(
             Row.Builder()
                 .setTitle(carContext.getString(R.string.car_new_manual))
                 .setImage(icon(R.drawable.ic_car_manual))
-                .setOnClickListener {
-                    screenManager.push(stopPicker(carContext, companion, images, talk, map))
-                    companion.startManualItinerary()
-                }
+                .setOnClickListener { companion.startManualItinerary() }
                 .build(),
         )
         saved.forEachIndexed { index, item ->

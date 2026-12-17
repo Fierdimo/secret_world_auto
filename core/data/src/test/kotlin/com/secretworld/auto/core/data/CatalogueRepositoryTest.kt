@@ -219,4 +219,17 @@ class CatalogueRepositoryTest {
         com.secretworld.auto.domain.Place(id, name, position, 60, setOf(com.secretworld.auto.domain.VoiceLanguage.ENGLISH))
 
     private fun assertNull(value: Any?) = kotlin.test.assertNull(value)
+
+    @Test
+    fun `el coche no vuelve a pedir el catalogo hasta salir de su cuadricula`() = runTest {
+        val api = FakeApi(response = okResponse())
+        val cache = PlaceCache(java.nio.file.Files.createTempDirectory("places").toFile())
+        val repository = CatalogueRepository(api, cache = cache, everything = true, moving = true)
+        repository.nearby(Coordinates(41.886, 12.485))
+        // A tres kilómetros, en la misma; a diez, en otra.
+        repository.nearby(Coordinates(41.906, 12.505))
+        assertEquals(1, api.calls)
+        repository.nearby(Coordinates(41.986, 12.485))
+        assertEquals(2, api.calls)
+    }
 }

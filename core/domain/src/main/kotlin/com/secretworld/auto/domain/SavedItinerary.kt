@@ -29,10 +29,19 @@ object ItineraryLibrary {
             ItineraryRequests.startsNow(heard) -> Action.START
             else -> Action.OPEN
         }
-        val index = VoiceGrammar.ordinal(heard)?.takeIf { it in saved.indices }
+        val index = (VoiceGrammar.ordinal(heard) ?: ItineraryRequests.numbered(heard))?.takeIf { it in saved.indices }
+            ?: byTitle(heard, saved)
             ?: byStop(heard, saved)
             ?: if (saved.size == 1 && action != Action.OPEN) 0 else return null
         return Choice(index, action)
+    }
+
+    /** "Roma en voz baja": por cómo se llama, con las mismas reglas que un sitio. */
+    private fun byTitle(heard: String, saved: List<SavedItinerary>): Int? {
+        val titles = saved.mapIndexedNotNull { index, item ->
+            item.proposal.title?.let { title -> item.proposal.stops.firstOrNull()?.copy(id = "$index", name = title) }
+        }
+        return VoiceGrammar.resolve(heard, titles)?.id?.toInt()
     }
 
     /** "El del castillo": el primero que pase por un sitio nombrado. */

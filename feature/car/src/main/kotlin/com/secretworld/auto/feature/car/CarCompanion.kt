@@ -67,10 +67,21 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
     private val vehicle = DeviceVehicleSource(context, ROME)
     private val catalogue = CatalogueRepository(
-        SecretWorldApi.create(DeviceIdentity.of(context)),
+        // Las cien primeras de una ciudad tardan más que lo de alrededor.
+        SecretWorldApi.create(DeviceIdentity.of(context), readSeconds = 30),
         wikipedia = WikipediaPlaces(),
         cache = PlaceCache(context.filesDir),
         ownLanguageOnly = true,
+        everything = true,
+        moving = true,
+    )
+    /** La ciudad entera con lo más conocido, como en el teléfono y guardado en el mismo sitio. */
+    private val city = CatalogueRepository(
+        SecretWorldApi.create(DeviceIdentity.of(context), readSeconds = 30),
+        wikipedia = WikipediaPlaces(famous = true),
+        cache = PlaceCache(context.filesDir),
+        ownLanguageOnly = true,
+        everything = true,
     )
     val narration = NarrationController(context, catalogue, scope, language, speaker = AndroidTtsSpeaker(context))
 
@@ -86,6 +97,9 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         fun navigate(place: Place)
         fun route(stops: List<Place>)
         fun search(query: String)
+
+        /** Los sitios de alrededor, para elegir una parada. */
+        fun pickStop()
         fun listenAgain()
     }
 
@@ -159,7 +173,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     private var started = false
 
     private val itineraries = CarItineraries(
-        context, scope, catalogue, language, memory,
+        context, scope, catalogue, city, language, memory,
         here = { state.value.position },
         around = { (_nearby.value + around).distinctBy { it.id } },
         voice = object : CarItineraries.Voice {
@@ -177,6 +191,10 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
             override fun route(stops: List<Place>) {
                 actions?.route(stops)
+            }
+
+            override fun pickStop() {
+                actions?.pickStop()
             }
 
             // Dónde comer: en la app, como al explorar, sin dejar el recorrido.
@@ -215,11 +233,20 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     fun showItineraries() = itineraries.showLibrary()
     fun openSaved(index: Int) = itineraries.openSaved(index)
     fun suggestItinerary() = itineraries.suggest()
-    fun startManualItinerary() = itineraries.startManual()
+    fun startManualItinerary() {
+        actions?.pickStop()
+        itineraries.startManual()
+    }
     fun addStop(place: Place) = itineraries.addStop(place)
     fun stopCandidates() = itineraries.candidates()
     fun closeItinerary() = itineraries.dismissed()
     fun closeLibrary() = itineraries.libraryClosed()
+
+    /** Los recorridos propuestos, mientras se elige uno. */
+    val routes get() = itineraries.routes
+    fun pickRoute(index: Int) = itineraries.pickRoute(index)
+    fun moreRoutes() = itineraries.moreRoutes()
+    fun closeRoutes() = itineraries.routesClosed()
 
     fun start() {
         if (started) return
@@ -558,13 +585,16 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         zoneJob?.cancel()
         zoneJob = scope.launch {
             for (wait in RETRY_MS) {
-                val result = catalogue.nearby(position, language = language)
-                // Solo lo que tiene texto en el idioma del conductor: en Android
-                // Auto no hay modelo que traduzca, y oír una historia en otro
-                // idioma con la voz del teléfono no sirve.
-                val found = result.around(position)
-                    .filterNot(PlaceKinds::isCityGuide)
-                    .filter { it.contentLanguage == null || it.contentLanguage == language }
+                // Lo que va llegando, ya se enseña: el catálogo entero tarda más.
+                val result = catalogue.nearby(position, language = language) { early ->
+                    val first = narratable(early, position)
+                    if (first.isNotEmpty() && around.none { position.distanceTo(it.position) < NEAR_REFRESH_METERS * 10 }) {
+                        around = first
+                        _loading.value = false
+                        reorder(state.value)
+                    }
+                }
+                val found = narratable(result, position)
                 val fallback = result.source == CatalogueRepository.Source.FALLBACK
                 if (found.isNotEmpty() || !fallback) around = found
                 _loading.value = false
@@ -581,6 +611,16 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             }
         }
     }
+
+    /**
+     * Solo lo que tiene texto en el idioma del conductor: en Android Auto no hay
+     * modelo que traduzca, y oír una historia en otro idioma con la voz del
+     * teléfono no sirve.
+     */
+    private fun narratable(found: CatalogueRepository.Result, position: Coordinates): List<Place> =
+        found.around(position)
+            .filterNot(PlaceKinds::isCityGuide)
+            .filter { it.contentLanguage == null || it.contentLanguage == language }
 
     private fun reorder(state: VehicleState) {
         if (around.isEmpty()) return
