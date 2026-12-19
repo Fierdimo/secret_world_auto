@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.secretworld.auto.core.data.CatalogueRepository
 import com.secretworld.auto.core.data.CategoryScan
+import com.secretworld.auto.core.data.CitySearch
 import com.secretworld.auto.core.data.NominatimAreas
 import com.secretworld.auto.core.data.OsmEndpoints
 import com.secretworld.auto.core.data.OsmPlaceSearch
@@ -14,6 +15,7 @@ import com.secretworld.auto.core.data.SecretWorldApi
 import com.secretworld.auto.core.data.WikipediaPlaces
 import com.secretworld.auto.core.platform.DeviceVehicleSource
 import com.secretworld.auto.core.platform.NetworkWatcher
+import com.secretworld.auto.domain.Area
 import com.secretworld.auto.domain.Ambiguity
 import com.secretworld.auto.domain.ConversationMemory
 import com.secretworld.auto.domain.GrammarIntentResolver
@@ -136,14 +138,17 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     val offer: StateFlow<Place?> = _offer.asStateFlow()
 
     /**
-     * Lo buscado de un tipo —restaurantes, gasolina—, mientras se ve: en el mapa,
-     * numerado, y en la lista. [searching] mientras el radar sigue buscando.
+     * Lo buscado —restaurantes, pizzerías—, mientras se ve: en el mapa, numerado, y
+     * en la lista. [title], qué y, si se dijo, dónde: «Hoteles · Bocagrande».
+     * [elsewhere], en una zona que no es la del coche. [searching] mientras el radar
+     * sigue buscando.
      */
-    data class Found(val category: CarCategory, val results: List<Place>, val searching: Boolean)
+    data class Found(val title: String, val results: List<Place>, val searching: Boolean, val elsewhere: Boolean = false)
 
     private val _found = MutableStateFlow<Found?>(null)
     val found: StateFlow<Found?> = _found.asStateFlow()
     private val areas = NominatimAreas()
+    private val cities = CitySearch(context, language, areas)
     private val scanner = CategoryScan(
         PlaceCache(context.filesDir).caching(OsmPlaceSearch(areas, language, OsmEndpoints()), language),
         areas,
@@ -319,27 +324,72 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
      * de viva voz, así que se dicen los primeros y se escucha cuál.
      */
     fun find(category: CarCategory, speak: Boolean = false) {
+        find(category.words(language), category.id, area = null, speak)
+    }
+
+    /** Busca [words] alrededor o en [area] —un barrio, el centro, otra ciudad—, y lo enseña en el mapa y en la lista. */
+    private fun find(words: String, category: String?, area: String?, speak: Boolean) {
         findJob?.cancel()
-        _found.value = Found(category, emptyList(), searching = true)
-        val words = category.words(language)
+        areaMissed = null
+        val what = words.replaceFirstChar { it.uppercase() }
+        val named = area?.let(::spokenArea)
+        _found.value = Found(listOfNotNull(what, named?.replaceFirstChar { it.uppercase() }).joinToString(" · "), emptyList(), searching = true, elsewhere = area != null)
         findJob = scope.launch {
             val here = state.value.position
+            val where = area?.let { locate(it, here) }
+            if (area != null && where == null) {
+                _found.value = null
+                val c = Phrasebook.Context(here, _nearby.value, memory, language)
+                if (!network.online) {
+                    say(Phrasebook.offline(c))
+                } else {
+                    areaMissed = words to category
+                    ask(Phrasebook.itineraryAreaNotFound(c, named.orEmpty()))
+                }
+                return@launch
+            }
+            val title = listOfNotNull(what, where?.name).joinToString(" · ")
             val results = try {
-                scanner.scan(words, category.id, here)
+                scanner.scan(words, category, where?.position ?: here, within = where?.bounds)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.w(TAG, "no se pudo buscar $words", e)
                 emptyList()
             }
-            Log.i(TAG, "«$words»: ${results.size} resultados")
-            _found.value = Found(category, results, searching = false)
-            memory.listed(results)
+            // El radar es redondo y el barrio no: si dentro hay, solo lo de dentro. Si no hay, lo de al lado, sin decir que es de allí.
+            val inside = where?.bounds?.let { bounds -> results.filter { it.position in bounds } }
+            val shown = inside?.ifEmpty { null } ?: results
+            val missing = inside != null && inside.isEmpty()
+            Log.i(TAG, "«$words»${where?.let { " en ${it.name}" }.orEmpty()}: ${shown.size} resultados")
+            _found.value = Found(if (missing) what else title, shown, searching = false, elsewhere = where != null)
+            memory.listed(shown)
             if (!speak) return@launch
             val c = Phrasebook.Context(here, _nearby.value, memory, language)
-            if (results.isEmpty()) say(if (network.online) Phrasebook.nothingFound(c, words) else Phrasebook.offline(c)) else ask(Phrasebook.found(c, words, results.take(SEARCH_SPOKEN)))
+            if (shown.isEmpty()) say(if (network.online) Phrasebook.nothingFound(c, words) else Phrasebook.offline(c)) else ask(Phrasebook.found(c, words, shown.take(SEARCH_SPOKEN), area = where?.name?.takeIf { !missing }))
         }
     }
+
+    /** Lo que se buscaba en una zona que no se encontró: lo siguiente que se diga puede ser la zona, dicha de otra forma. */
+    private var areaMissed: Pair<String, String?>? = null
+
+    private fun spokenArea(area: String): String =
+        if (area == VoiceGrammar.CITY_CENTRE) Phrasebook.cityCentre(Phrasebook.Context(state.value.position, emptyList(), memory, language))
+        else area.replaceFirstChar { it.uppercase() }
+
+    /** Dónde está [area]: un barrio de por aquí o, si no hay ninguno que se llame así, una ciudad. */
+    private suspend fun locate(area: String, here: Coordinates): Area? {
+        val near = runCatching { areas.locate(area, here, language) }.getOrNull()
+        if (area == VoiceGrammar.CITY_CENTRE || near != null && sameName(near.name, area)) return near
+        // «Hoteles en Sevilla», lejos de ella: que no gane un bar de aquí que se llama parecido.
+        val city = runCatching { cities.find(area) {} }.getOrNull().orEmpty().firstOrNull { sameName(it.name, area) }
+        return city?.let { Area(it.name, it.position) } ?: near
+    }
+
+    private fun sameName(a: String, b: String): Boolean = plain(a) == plain(b)
+
+    private fun plain(name: String): String =
+        java.text.Normalizer.normalize(name.lowercase(), java.text.Normalizer.Form.NFD).filter { it.isLetterOrDigit() }
 
     /** Se cerró la lista de lo buscado. */
     fun closeFound() {
@@ -386,6 +436,19 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             is VoiceCommand.ChooseAction -> command.place in memory.listed
             is VoiceCommand.TellMeAbout -> command.place in memory.listed
             else -> false
+        }
+        // «No encuentro esa zona»: un nombre suelto es la zona, dicha otra vez.
+        areaMissed?.let { (words, category) ->
+            areaMissed = null
+            val area = order.trim().trimEnd('.', '?', '!').replace(AREA_OPENING, "")
+            val bare = understood.isEmpty() || understood.first().command is VoiceCommand.NavigateToNamed
+            if (bare && area.isNotEmpty() && area.split(' ').size <= 5) {
+                find(words, category, area.lowercase(), speak = true)
+                val reply = say(Phrasebook.searchingIn(Phrasebook.Context(state.value.position, _nearby.value, memory, language), words, spokenArea(area)))
+                Log.i(TAG, "«$order» → zona · «$reply»")
+                memory.remember(order, reply)
+                return
+            }
         }
         val started = SystemClock.elapsedRealtime()
         // Antes que como una orden suelta, puede ser la respuesta a algo del
@@ -466,16 +529,11 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             }
 
             is VoiceCommand.FindPlaces -> {
-                // Lo de los atajos de Pleos, alrededor: se busca aquí y se enseña en
-                // el mapa, como en Pleos. Lo demás —o en otra zona—, el navegador.
-                val category = CarCategory.of(VoiceGrammar.searchCategoryOf(command.query))
-                if (category != null && command.area == null) {
-                    find(category, speak = true)
-                    return say(Phrasebook.searching(c, command.query))
-                }
-                val area = command.area?.takeIf { it != VoiceGrammar.CITY_CENTRE }
-                actions?.search(listOfNotNull(command.query, area).joinToString(", "))
-                Phrasebook.searching(c, command.query)
+                // Como en Pleos: se busca aquí, alrededor o en la zona que diga, y se
+                // enseña en el mapa. El navegador, solo para ir.
+                val id = VoiceGrammar.searchCategoryOf(command.query)
+                find(CarCategory.of(id)?.words?.invoke(language) ?: command.query, id, command.area, speak = true)
+                say(command.area?.let { Phrasebook.searchingIn(c, command.query, spokenArea(it)) } ?: Phrasebook.searching(c, command.query))
             }
 
             VoiceCommand.Yes -> when {
@@ -669,6 +727,8 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
         /** Con red pero sin respuesta, cuánto se espera antes de volver a pedir la zona. */
         private val RETRY_MS = longArrayOf(10_000, 30_000, 60_000)
+        /** «En Bocagrande», «el barrio Manga»: de la zona, el nombre. */
+        private val AREA_OPENING = Regex("^(en |in |a |nel |nella )?((el|la|il|the) )?((barrio|zona|quartiere|neighbou?rhood|area) )?(de |di |of )?", RegexOption.IGNORE_CASE)
         val ROME = Coordinates(41.8859, 12.4850)
 
         /** Cada cuánto se reordena lo de alrededor mientras el coche avanza. */

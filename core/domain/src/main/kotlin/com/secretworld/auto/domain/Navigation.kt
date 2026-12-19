@@ -169,6 +169,8 @@ data class Bounds(val south: Double, val west: Double, val north: Double, val ea
 
     val centre: Coordinates get() = Coordinates((south + north) / 2, (west + east) / 2)
 
+    operator fun contains(at: Coordinates): Boolean = at.latitude in south..north && at.longitude in west..east
+
     /** En [n] × [n] partes iguales. */
     fun split(n: Int): List<Bounds> {
         val dLat = (north - south) / n

@@ -117,7 +117,7 @@ class OsmPlaceSearch(
 
     override suspend fun search(query: String, near: Coordinates, limit: Int, category: String?, within: Bounds?): List<Place> {
         val box = within ?: around(near, CATEGORY_BOX_DEGREES)
-        val type = category?.let { OSM_TYPES[it] }
+        val type = if (category != null) OSM_TYPES[category] else SIGHTS.entries.firstOrNull { (stem, _) -> query.lowercase().startsWith(stem) }?.value
         val found = if (type != null) {
             nominatim(type, box, limit)
         } else {
@@ -213,6 +213,19 @@ class OsmPlaceSearch(
             "auto_repair" to "car_repair",
             "beach" to "beach",
             "cafe" to "cafe",
+            "ice_cream" to "ice_cream",
+            "nightlife" to "nightclub",
+            "post_office" to "post_office",
+            "car_rental" to "car_rental",
+            "dentist" to "dentist",
+            "veterinarian" to "veterinary",
+            "currency_exchange" to "bureau_de_change",
+        )
+
+        /** Lo que se visita y no es una categoría de la voz: por cómo empieza la palabra. Por su nombre, «iglesias» no encontraba ninguna. */
+        val SIGHTS = mapOf(
+            "museo" to "museum", "musei" to "museum", "museum" to "museum",
+            "iglesia" to "place_of_worship", "chies" to "place_of_worship", "church" to "place_of_worship",
         )
 
         /** Las que OSM no tiene como tipo propio: se buscan por cómo se llaman. */

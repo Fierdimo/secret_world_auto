@@ -91,7 +91,8 @@ class FoundScreen internal constructor(
                         CarMap.Scene(
                             pins = found.results.take(MAX_ON_MAP).mapIndexed { index, place -> CarMap.Pin(place, number = index + 1) },
                             me = state.position,
-                            withMe = true,
+                            // En otra zona, el mapa va a ella: con el coche dentro se vería de muy lejos.
+                            withMe = !found.elsewhere,
                         )
                     }.collect(own::show)
                 }
@@ -108,7 +109,7 @@ class FoundScreen internal constructor(
     override fun onGetTemplate(): Template {
         val found = companion.found.value
         val header = Header.Builder()
-            .setTitle(found?.category?.title(companion.language) ?: carContext.getString(R.string.car_explore))
+            .setTitle(found?.title ?: carContext.getString(R.string.car_explore))
             .setStartHeaderAction(Action.BACK)
             .build()
         val content = ListTemplate.Builder().setHeader(header)

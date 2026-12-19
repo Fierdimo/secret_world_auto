@@ -45,11 +45,12 @@ class CategoryScan(
 
     /**
      * Lo de [category] alrededor de [center], del más cercano al más lejano.
-     * [onRadius] avisa de cada vuelta del radar, para enseñarlo.
+     * [onRadius] avisa de cada vuelta del radar, para enseñarlo. [within], el barrio
+     * en el que se busca: la primera vuelta lo abarca entero.
      */
-    suspend fun scan(query: String, category: String?, center: Coordinates, onRadius: (Double) -> Unit = {}): List<Place> {
+    suspend fun scan(query: String, category: String?, center: Coordinates, within: Bounds? = null, onRadius: (Double) -> Unit = {}): List<Place> {
         val natural = naturalOf(category)
-        var radiusM = natural.startM
+        var radiusM = maxOf(natural.startM, (within?.sizeMeters ?: 0.0) / 2).coerceAtMost(SCAN_MAX_M)
         var results = emptyList<Place>()
         while (true) {
             onRadius(radiusM)
