@@ -16,6 +16,9 @@ import com.secretworld.auto.feature.voice.OnDeviceVoiceInput
 import com.secretworld.auto.feature.voice.VoiceInput
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -37,6 +40,8 @@ class CarVoice(
     context: Context,
     private val language: VoiceLanguage,
     private val scope: CoroutineScope,
+    /** Si sigue oyendo desde detrás, con su notificación. En el móvil, solo con la app delante. */
+    private val background: Boolean = true,
 ) {
 
     // La de la app, no la de la pantalla: la escucha sigue con la app cerrada en el coche.
@@ -60,7 +65,7 @@ class CarVoice(
     private var visible = false
 
     /** Si se escucha también desde detrás, con el micrófono del teléfono. */
-    private val behind: Boolean get() = ListeningService.running
+    private val behind: Boolean get() = background && ListeningService.running
     private var recognizer: SpeechRecognizer? = null
 
     val hasPermission: Boolean
@@ -68,6 +73,11 @@ class CarVoice(
 
     /** Si la escucha sin manos está lista: modelos instalados y cargados. */
     val handsFree: Boolean get() = input.loaded
+
+    private val _ready = MutableStateFlow(false)
+
+    /** Lo mismo, para enseñarlo: cambia al acabar de cargar los modelos. */
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
     init {
         scope.launch {
@@ -89,6 +99,7 @@ class CarVoice(
                 input.load().onFailure { Log.w(TAG, "escucha sin manos no disponible: $it") }.isSuccess
             }
             Log.i(TAG, "escucha sin manos: ${if (ready) "lista" else "no disponible"}")
+            _ready.value = ready
             if (ready && (visible || behind)) input.listen(direct = false)
         }
     }
@@ -101,7 +112,7 @@ class CarVoice(
     fun watch() {
         visible = true
         if (!hasPermission) return
-        if (!behind) ListeningService.start(carContext)
+        if (background && !behind) ListeningService.start(carContext)
         restart()
     }
 
@@ -141,7 +152,7 @@ class CarVoice(
         visible = false
         stopRecognizer()
         input.release()
-        ListeningService.stop(carContext)
+        if (background) ListeningService.stop(carContext)
     }
 
     /** Sin modelos todavía: una frase con el reconocedor del sistema. */

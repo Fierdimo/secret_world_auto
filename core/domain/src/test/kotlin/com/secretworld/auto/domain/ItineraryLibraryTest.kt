@@ -20,9 +20,34 @@ class ItineraryLibraryTest {
 
     @Test
     fun `ver los guardados se pide de viva voz`() {
-        listOf("mis itinerarios", "muéstrame los itinerarios", "i miei itinerari", "show my itineraries")
+        listOf("mis itinerarios", "muéstrame los itinerarios", "mústreme los itinerarios", "abre los itinerarios", "i miei itinerari", "show my itineraries")
             .forEach { assertEquals(VoiceCommand.ShowItineraries, VoiceGrammar.parse(it, emptyList()), "«$it»") }
         assertEquals(VoiceCommand.StartItinerary, VoiceGrammar.parse("empieza mi itinerario", emptyList()))
+    }
+
+    @Test
+    fun `solo en el movil se ven, y empezar es en el coche`() {
+        val phone = Phrasebook.Context(Coordinates(10.4, -75.5), emptyList(), ConversationMemory(), VoiceLanguage.SPANISH, driving = false)
+        val car = phone.copy(driving = true)
+        assert("ver alguno" in Phrasebook.savedItineraries(phone, two) && "iniciar alguno" in Phrasebook.savedItineraries(car, two))
+        assert("¿Empezamos?" !in Phrasebook.savedItinerary(phone, two[0].proposal))
+        assert("coche" in Phrasebook.itinerarySaved(phone))
+    }
+
+    @Test
+    fun `pedir verlo no es empezarlo`() {
+        listOf("muéstrame el tercero", "Mústreme el tercero.", "abre el segundo", "quiero ver el primero", "show me the second", "mostrami il primo", "ver el segundo")
+            .forEach { assert(ItineraryLibrary.wantsToSee(it)) { "«$it»" } }
+        listOf("el tercero", "empieza el segundo", "el verde", "vamos con el primero", "el del mirador")
+            .forEach { assert(!ItineraryLibrary.wantsToSee(it)) { "«$it»" } }
+        assertEquals(2, VoiceGrammar.ordinal("muestrame el tercer itinerario"))
+        // Como lo escribe el reconocedor en el móvil, con las palabras pegadas.
+        listOf("muestremelos itinerarios.", "Te redmuéstrame los itinerarios")
+            .forEach { assertEquals(VoiceCommand.ShowItineraries, VoiceGrammar.parse(it, emptyList()), "«$it»") }
+        assert(ItineraryLibrary.wantsToSee("Te redmuéstrame el cuarto itinerario."))
+        assert(ItineraryLibrary.mentionsItinerary("el cuarto itinerario") && !ItineraryLibrary.mentionsItinerary("el cuarto"))
+        assert(VoiceGrammar.parse("muéstrame un itinerario para esta tarde", emptyList()) is VoiceCommand.PlanItinerary)
+        assertEquals(0, VoiceGrammar.ordinal("el primer itinerario"))
     }
 
     @Test

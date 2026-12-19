@@ -22,6 +22,8 @@ object Phrasebook {
         val around: List<Place>,
         val memory: ConversationMemory,
         val language: VoiceLanguage = VoiceLanguage.ENGLISH,
+        /** Si se habla desde el coche. Solo en el móvil no se empiezan recorridos: no se ofrece. */
+        val driving: Boolean = true,
     ) {
         val turn: Int get() = memory.exchanges
 
@@ -569,6 +571,17 @@ object Phrasebook {
         val list = joined(c, proposal.stops.map(::shortName))
         val duration = spokenDuration(proposal.minutes * 60.0, c.language)
         val count = proposal.stops.size
+        if (!c.driving) {
+            return if (count == 1) c.say(
+                en = "Your itinerary, one stop, about $duration: $list.",
+                es = "Tu itinerario, una parada, unas $duration: $list.",
+                it = "Il tuo itinerario, una tappa, circa $duration: $list.",
+            ) else c.say(
+                en = "Your itinerary, $count stops in about $duration: $list.",
+                es = "Tu itinerario, $count paradas en unas $duration: $list.",
+                it = "Il tuo itinerario, $count tappe in circa $duration: $list.",
+            )
+        }
         return if (count == 1) {
             c.say(
                 en = "Your itinerary, one stop, about $duration: $list. Shall we start?",
@@ -629,7 +642,7 @@ object Phrasebook {
     }
 
     /** Confirmada la propuesta: guardada, y la pregunta de si empezar ya. */
-    fun itinerarySaved(c: Context): String = c.say(
+    fun itinerarySaved(c: Context): String = if (!c.driving) startNeedsCar(c) else c.say(
         en = "Saved. Shall we start now?",
         es = "Guardado. ¿Empezamos ahora?",
         it = "Salvato. Partiamo adesso?",
@@ -641,9 +654,24 @@ object Phrasebook {
         it = "Lo tengo salvato. Quando vuoi, di «i miei itinerari».",
     )
 
+    /**
+     * Pedido empezar uno desde el móvil, sin coche: queda guardado, y se dice
+     * dónde se empieza. El recorrido —el navegador, los avisos al pasar— es del coche.
+     */
+    fun startNeedsCar(c: Context): String = c.say(
+        en = "It's saved. To start the route, connect your phone to the car and say «start my itinerary».",
+        es = "Lo tienes guardado. Para iniciar el recorrido, conecta el móvil al coche y dime «empieza mi itinerario».",
+        it = "È salvato. Per iniziare il percorso, collega il telefono all'auto e dimmi «inizia il mio itinerario».",
+    )
+
     /** Abierto uno de los guardados: cómo es ahora y si empezar. */
     fun resumeItinerary(c: Context, proposal: ItineraryProposal): String {
         val duration = spokenDuration(proposal.minutes * 60.0, c.language)
+        if (!c.driving) return c.say(
+            en = "${proposal.stops.size} stops, about $duration.",
+            es = "${proposal.stops.size} paradas, unas $duration.",
+            it = "${proposal.stops.size} tappe, circa $duration.",
+        )
         return c.say(
             en = "${proposal.stops.size} stops, about $duration. Shall we start?",
             es = "${proposal.stops.size} paradas, unas $duration. ¿Empezamos?",
@@ -677,7 +705,18 @@ object Phrasebook {
     }
 
     /** Cuántos hay, sin leerlos: ya se ven en la lista. */
-    fun savedItineraries(c: Context, saved: List<SavedItinerary>): String = if (saved.size == 1) {
+    fun savedItineraries(c: Context, saved: List<SavedItinerary>): String = if (!c.driving) {
+        // En el móvil solo se ven: empezarlos es en el coche.
+        if (saved.size == 1) c.say(
+            en = "You have one saved itinerary. Would you like to see it or create a new one?",
+            es = "Tienes un itinerario guardado. ¿Quieres verlo o crear uno nuevo?",
+            it = "Hai un itinerario salvato. Vuoi vederlo o crearne uno nuovo?",
+        ) else c.say(
+            en = "You have ${saved.size} saved itineraries. Would you like to see one or create a new one?",
+            es = "Tienes ${saved.size} itinerarios guardados. ¿Quieres ver alguno o crear uno nuevo?",
+            it = "Hai ${saved.size} itinerari salvati. Vuoi vederne uno o crearne uno nuovo?",
+        )
+    } else if (saved.size == 1) {
         c.say(
             en = "You have one saved itinerary. Would you like to start it or create a new one?",
             es = "Tienes un itinerario guardado. ¿Quieres iniciarlo o crear uno nuevo?",
@@ -775,7 +814,12 @@ object Phrasebook {
         val first = stops.first()
         val minutes = drivingMinutes(c.here.distanceTo(first.position))
         val name = shortName(first)
-        val firstStop = c.say(
+        // Uno guardado de otra ciudad: los minutos hasta allí no dicen nada («a 30618 minutos»).
+        val firstStop = if (c.here.distanceTo(first.position) > FAR_START_METERS) c.say(
+            en = "First stop: $name.",
+            es = "Primera parada: $name.",
+            it = "Prima tappa: $name.",
+        ) else c.say(
             en = "First stop: $name, $minutes minutes away.",
             es = "Primera parada: $name, a $minutes minutos.",
             it = "Prima tappa: $name, a $minutes minuti.",
@@ -1099,6 +1143,9 @@ object Phrasebook {
             else -> items.dropLast(1).joinToString("; ") + "; $and " + items.last()
         }
     }
+
+    /** Más lejos que esto, la primera parada no está a unos minutos: es otro viaje. */
+    private const val FAR_START_METERS = 100_000.0
 
     /** Elige una variante por turno, para no decir siempre lo mismo. */
     private fun pick(c: Context, variants: List<String>): String = variants[c.turn % variants.size]

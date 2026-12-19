@@ -151,4 +151,6 @@
     <string name="hook_power">Stories of rulers, battles and intrigue.</string>
     <string name="hook_mystery">Tombs, legends and things hard to explain.</string>
     <string name="hook_local">Cafés, markets, workshops and film locations.</string>
+    <string name="mic_on">Listening for «Secret»</string>
+    <string name="mic_off">Microphone off: tap to allow it</string>
 </resources>

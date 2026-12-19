@@ -36,6 +36,44 @@ object ItineraryLibrary {
         return Choice(index, action)
     }
 
+    /**
+     * «Muéstrame el tercero», «abre el de Roma»: se pide verlo, no empezarlo.
+     * Con la pregunta de los guardados —«¿quieres iniciar alguno?»— nombrar uno a
+     * secas es empezarlo; con uno de estos verbos, solo se abre.
+     */
+    fun wantsToSee(heard: String): Boolean {
+        val plain = java.text.Normalizer.normalize(heard.lowercase(), java.text.Normalizer.Form.NFD)
+            .filter { it.isLetter() || it.isWhitespace() }
+        return plain.split(Regex("\\s+")).any { word -> SEE.any { word.startsWith(it) } || SEE_INSIDE.any { it in word } } ||
+            SEE_PHRASES.any { it in " $plain " }
+    }
+
+    /** Si la frase habla de itinerarios, no de una parada: «el cuarto itinerario» frente a «el cuarto». */
+    fun mentionsItinerary(heard: String): Boolean {
+        val plain = java.text.Normalizer.normalize(heard.lowercase(), java.text.Normalizer.Form.NFD)
+        return ITINERARY_WORDS.any { it in plain }
+    }
+
+    /**
+     * «Muéstrame los itinerarios» aunque el reconocedor pegue las palabras:
+     * «muestremelos itinerarios», «te redmuéstrame…». En plural, que en singular
+     * es pedir uno nuevo.
+     */
+    fun asksForList(heard: String): Boolean {
+        val plain = java.text.Normalizer.normalize(heard.lowercase(), java.text.Normalizer.Form.NFD)
+        return LIST_WORDS.any { it in "$plain " } && wantsToSee(heard)
+    }
+
+    private val ITINERARY_WORDS = listOf("itinerari", "itinerary", "itineraries")
+    private val LIST_WORDS = listOf("itinerarios", "itinerari ", "itineraries")
+
+    // Dentro de otra palabra, solo raíces largas que no se confunden: «redmuéstrame».
+    private val SEE_INSIDE = listOf("muestr", "mustr", "ensen", "mostra")
+
+    // «Mústreme»: el reconocedor se come la «e». «Ver» entero: «verde» no es ver.
+    private val SEE = listOf("muestr", "mustr", "ensen", "abre", "abrir", "mostra", "apri", "show", "open")
+    private val SEE_PHRASES = listOf(" ver ", " mira ", "quiero ver", "fammi vedere", "let me see", "vorrei vedere")
+
     /** "Roma en voz baja": por cómo se llama, con las mismas reglas que un sitio. */
     private fun byTitle(heard: String, saved: List<SavedItinerary>): Int? {
         val titles = saved.mapIndexedNotNull { index, item ->

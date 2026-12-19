@@ -68,6 +68,8 @@ class SecretWorldSession : Session() {
     override fun onCreateScreen(intent: Intent): Screen {
         android.util.Log.i("SWCar", "API del coche ${carContext.carAppApiLevel}")
         CarLaunch.connected = true
+        // Con el coche escucha el coche: el móvil suelta el micrófono.
+        PhoneVoice.carConnected()
         trip = CarTrip.obtain(carContext).also { it.attach() }
         images = CarImages(carContext, lifecycleScope, companion.language)
         if (carContext.carAppApiLevel >= OWN_MAP_API) map = CarMap(carContext, images).also { it.attach() }

@@ -7,6 +7,18 @@ import android.os.Build
 import android.os.Bundle
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.painterResource
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -36,6 +48,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import com.secretworld.auto.feature.car.CarLaunch
+import com.secretworld.auto.feature.car.PhoneVoice
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Alignment
 import java.util.Locale
 
 /**
@@ -47,6 +62,7 @@ import java.util.Locale
 class PhoneActivity : ComponentActivity() {
 
     private val plans: PlanModel by viewModels()
+    private val voice by lazy { PhoneVoice.of(this) }
     private var permits by mutableStateOf(Permits(Permits.Location.NONE, mic = false))
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -72,7 +88,11 @@ class PhoneActivity : ComponentActivity() {
                         },
                     )
                 } else {
-                    Home(plans, permits, onAllow = { steps = missingPermits(permits).map { it.name } })
+                    val allow = { steps = missingPermits(permits).map { it.name } }
+                    Box(Modifier.fillMaxSize()) {
+                        Home(plans, permits, onAllow = allow, voice = voice)
+                        MicMark(permits.mic, voice, onAllow = allow, modifier = Modifier.align(Alignment.TopEnd))
+                    }
                 }
             }
         }
@@ -85,6 +105,12 @@ class PhoneActivity : ComponentActivity() {
         // El teléfono no se esconde: los ajustes tienen que poder abrirse siempre.
         CarLaunch.bringToCar(this)
         permits = Permits.of(this)
+        voice.resume()
+    }
+
+    override fun onPause() {
+        voice.pause()
+        super.onPause()
     }
 
     private companion object {
@@ -145,3 +171,37 @@ private fun nativeName(code: String): String {
 
 /** Los idiomas en que la app escucha sin manos: los de `locales_config.xml`. */
 private val LANGUAGES = listOf("es", "en")
+
+/**
+ * Si el móvil oye: un micrófono pequeño en la esquina que late mientras escucha
+ * «Sícret», o tachado en gris si no hay permiso —tocarlo lo pide—. Mientras
+ * carga la escucha, o con el coche conectado, no se ve.
+ */
+@Composable
+private fun MicMark(allowed: Boolean, voice: PhoneVoice, onAllow: () -> Unit, modifier: Modifier = Modifier) {
+    val listening by voice.listening.collectAsState()
+    val place = modifier.statusBarsPadding().padding(top = 2.dp, end = 8.dp)
+    if (!allowed) {
+        Icon(
+            painterResource(R.drawable.ic_mic_off),
+            stringResource(R.string.mic_off),
+            place.size(14.dp).clickable(onClick = onAllow),
+            tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.4f),
+        )
+        return
+    }
+    if (!listening) return
+    val pulse = rememberInfiniteTransition(label = "mic")
+    val alpha by pulse.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.9f,
+        animationSpec = infiniteRepeatable(tween(1100), RepeatMode.Reverse),
+        label = "micAlpha",
+    )
+    Icon(
+        painterResource(R.drawable.ic_mic),
+        stringResource(R.string.mic_on),
+        place.size(14.dp).graphicsLayer { this.alpha = alpha },
+        tint = Gold,
+    )
+}

@@ -151,4 +151,6 @@
     <string name="hook_power">Storie di comando, battaglie e intrighi.</string>
     <string name="hook_mystery">Tombe, leggende e cose difficili da spiegare.</string>
     <string name="hook_local">Caffè, mercati, botteghe e luoghi del cinema.</string>
+    <string name="mic_on">In ascolto di «Secret»</string>
+    <string name="mic_off">Microfono senza permesso: tocca per darlo</string>
 </resources>

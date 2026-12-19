@@ -151,4 +151,6 @@
     <string name="hook_power">Historias de mando, batallas e intrigas.</string>
     <string name="hook_mystery">Tumbas, leyendas y cosas difíciles de explicar.</string>
     <string name="hook_local">Cafés, mercados, talleres y lugares de cine.</string>
+    <string name="mic_on">Escuchando «Sícret»</string>
+    <string name="mic_off">Micrófono sin permiso: toca para darlo</string>
 </resources>

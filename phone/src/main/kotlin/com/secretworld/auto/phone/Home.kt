@@ -46,6 +46,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import com.secretworld.auto.feature.car.PhoneVoice
+import com.secretworld.auto.domain.ScreenRequests
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -97,7 +100,7 @@ private val PAGES = setOf(HOME, SETTINGS, CAR, TRIPS, CITIES, SEARCH, MAP, NEW, 
  * itinerarios son una; lo que venga se añade como otra.
  */
 @Composable
-internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit) {
+internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice: PhoneVoice? = null) {
     val store = model.store
     val initial = remember { store.planned() }
     val trips by remember { store.plannedChanges() }.collectAsState(initial)
@@ -134,7 +137,35 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit) {
     // Recién guardado uno, su sección baja hasta él.
     var kept by remember { mutableStateOf(false) }
     val covers = remember(trips) { covers(trips) }
-    BackHandler(enabled = path.size > 1, onBack = back)
+    BackHandler(enabled = path.size > 1) {
+        if (screen == TRIPS) voice?.tripsClosed()
+        back()
+    }
+
+    // Lo pedido de viva voz se ve: la lista de guardados o el elegido.
+    val now by rememberUpdatedState(screen)
+    val saved by rememberUpdatedState(trips)
+    LaunchedEffect(voice) {
+        voice?.screens?.collect { asked ->
+            when (asked) {
+                PhoneVoice.Screen.Trips -> if (now != TRIPS) open(TRIPS)
+                is PhoneVoice.Screen.Trip -> saved.firstOrNull { trip -> trip.proposal.stops.map { it.id } == asked.stops }
+                    ?.let { trip -> if (now != trip.id) open(trip.id) }
+                is PhoneVoice.Screen.Go -> when (asked.target) {
+                    ScreenRequests.Target.HOME -> if (now != HOME) {
+                        forward = false
+                        path = arrayListOf(HOME)
+                    }
+                    ScreenRequests.Target.BACK -> back()
+                    ScreenRequests.Target.TRIPS -> if (now != TRIPS) open(TRIPS)
+                    ScreenRequests.Target.DESTINATIONS -> if (now != CITIES) open(CITIES)
+                    ScreenRequests.Target.NEAR -> if (now != MAP) { if (model.canLocate) explore(null) else onAllow() }
+                    ScreenRequests.Target.SETTINGS -> if (now != SETTINGS) open(SETTINGS)
+                    ScreenRequests.Target.CAR -> if (now != CAR) open(CAR)
+                }
+            }
+        }
+    }
 
     // Surface, y no un fondo: también pone en claro los iconos y la letra.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { BoxWithConstraints {
@@ -182,7 +213,10 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit) {
                     onShown = { kept = false },
                     onNew = create,
                     onOpen = open,
-                    onBack = back,
+                    onBack = {
+                        voice?.tripsClosed()
+                        back()
+                    },
                 )
                 NEW -> NewTrip(model, onDraft = { if (path.last() == NEW) swap(DRAFT) }, onOptions = { if (path.last() == NEW) open(OPTIONS) }, onBack = back)
                 OPTIONS -> {

@@ -202,7 +202,7 @@ object VoiceGrammar {
         if (words.hasAny(START_ITINERARY)) return VoiceCommand.StartItinerary
         // Al pie de la letra: "hazme mi itinerario" se parece a "mis itinerarios"
         // y es pedir uno nuevo.
-        if (words.hasExactly(SHOW_ITINERARIES)) return VoiceCommand.ShowItineraries
+        if (words.hasExactly(SHOW_ITINERARIES) || ItineraryLibrary.asksForList(heard)) return VoiceCommand.ShowItineraries
         // Antes que las búsquedas: "un itinerario con comida" no es buscar comida.
         ItineraryRequests.parse(heard)?.let { return VoiceCommand.PlanItinerary(it) }
 
@@ -904,6 +904,9 @@ object VoiceGrammar {
     private val SHOW_ITINERARIES = listOf(
         "mis itinerarios", "itinerarios guardados", "muestra los itinerarios", "muestrame los itinerarios", "ver los itinerarios",
         "que itinerarios tengo",
+        // En plural y con artículo es ver los que hay; pedir uno nuevo es «un itinerario».
+        // Así vale el verbo mal escrito: «mústreme los itinerarios», medido en el móvil.
+        "los itinerarios", "tus itinerarios", "gli itinerari", "the itineraries", "your itineraries",
         "i miei itinerari", "itinerari salvati", "mostrami gli itinerari",
         "my itineraries", "saved itineraries", "show the itineraries", "show my itineraries",
     )
@@ -1032,9 +1035,10 @@ object VoiceGrammar {
 
     /** Sin "one", "two"…: "that one" y "next one" no son ordinales. */
     private val ORDINALS = mapOf(
-        "first" to 0, "1st" to 0, "primero" to 0, "primera" to 0,
+        // «El tercer itinerario»: delante de un nombre, sin la «o».
+        "first" to 0, "1st" to 0, "primero" to 0, "primera" to 0, "primer" to 0,
         "second" to 1, "2nd" to 1, "segundo" to 1, "segunda" to 1,
-        "third" to 2, "3rd" to 2, "tercero" to 2, "tercera" to 2,
+        "third" to 2, "3rd" to 2, "tercero" to 2, "tercera" to 2, "tercer" to 2,
         "fourth" to 3, "4th" to 3, "cuarto" to 3, "cuarta" to 3,
         "fifth" to 4, "5th" to 4, "quinto" to 4, "quinta" to 4,
         "sexto" to 5, "septimo" to 6, "octavo" to 7, "noveno" to 8, "decimo" to 9,

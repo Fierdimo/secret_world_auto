@@ -64,7 +64,12 @@ import java.util.Locale
  * plantillas que dibuja el coche, y lo que cuenta la app sigue sonando aunque el
  * conductor tenga el navegador delante.
  */
-class CarCompanion(context: Context, private val scope: CoroutineScope) {
+class CarCompanion(
+    context: Context,
+    private val scope: CoroutineScope,
+    /** Desde el coche, o solo en el móvil ([PhoneVoice]): sin coche no se empiezan recorridos. */
+    val driving: Boolean = true,
+) {
 
     private val context = context.applicationContext
 
@@ -219,6 +224,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
                 else -> offline.tour(stops.first().position, stops)
             }
         },
+        driving = driving,
     )
 
     /** El itinerario en pantalla: la propuesta o el recorrido en marcha. */
@@ -261,7 +267,8 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         started = true
         network.start()
         vehicle.start()
-        itineraries.restore()
+        // El recorrido en marcha es del coche: el móvil solo no lo retoma.
+        if (driving) itineraries.restore()
         scope.launch { vehicle.state.collect(::onMove) }
         // Volvió la red: lo de esta zona, que sin ella pudo quedarse a medias.
         scope.launch { network.comebacks.drop(1).collect { loadZone(state.value.position) } }
@@ -347,7 +354,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             if (area != null && where == null) withTimeoutOrNull(ANNOUNCE_WAIT_MS) { announced.await() }
             if (area != null && where == null) {
                 _found.value = null
-                val c = Phrasebook.Context(here, _nearby.value, memory, language)
+                val c = Phrasebook.Context(here, _nearby.value, memory, language, driving)
                 if (!network.online) {
                     say(Phrasebook.offline(c))
                 } else {
@@ -374,7 +381,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             memory.listed(shown)
             if (!speak) return@launch
             withTimeoutOrNull(ANNOUNCE_WAIT_MS) { announced.await() }
-            val c = Phrasebook.Context(here, _nearby.value, memory, language)
+            val c = Phrasebook.Context(here, _nearby.value, memory, language, driving)
             if (shown.isEmpty()) say(if (network.online) Phrasebook.nothingFound(c, words, where?.name) else Phrasebook.offline(c)) else ask(Phrasebook.found(c, words, shown.take(SEARCH_SPOKEN), area = where?.name?.takeIf { !missing }, total = shown.size, beside = where?.name?.takeIf { missing }))
         }
     }
@@ -383,7 +390,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     private var areaMissed: Pair<String, String?>? = null
 
     private fun spokenArea(area: String): String =
-        if (area == VoiceGrammar.CITY_CENTRE) Phrasebook.cityCentre(Phrasebook.Context(state.value.position, emptyList(), memory, language))
+        if (area == VoiceGrammar.CITY_CENTRE) Phrasebook.cityCentre(Phrasebook.Context(state.value.position, emptyList(), memory, language, driving))
         else area.replaceFirstChar { it.uppercase() }
 
     /** Dónde está [area]: un barrio de por aquí o, si no hay ninguno que se llame así, una ciudad. */
@@ -452,7 +459,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             val area = order.trim().trimEnd('.', '?', '!').replace(AREA_OPENING, "")
             val bare = understood.isEmpty() || understood.first().command is VoiceCommand.NavigateToNamed
             if (bare && area.isNotEmpty() && area.split(' ').size <= 5) {
-                val reply = Phrasebook.searchingIn(Phrasebook.Context(state.value.position, _nearby.value, memory, language), words, spokenArea(area))
+                val reply = Phrasebook.searchingIn(Phrasebook.Context(state.value.position, _nearby.value, memory, language, driving), words, spokenArea(area))
                 find(words, category, area.lowercase(), speak = true, said = reply)
                 Log.i(TAG, "«$order» → zona · «$reply»")
                 memory.remember(order, reply)
@@ -467,7 +474,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         val answersOffer = (offered != null || _offer.value != null) &&
             (grammarSays == VoiceCommand.Yes || grammarSays == VoiceCommand.No)
         if (!answersOffer) {
-            val c = Phrasebook.Context(state.value.position, _nearby.value, memory, language)
+            val c = Phrasebook.Context(state.value.position, _nearby.value, memory, language, driving)
             itineraries.hear(order, grammarSays, c)?.let { reply ->
                 Log.i(TAG, "«$order» → itinerario · «$reply»")
                 if (reply.isNotEmpty()) memory.remember(order, reply)
@@ -482,7 +489,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
                 ?: understood.firstOrNull()
                 ?: resolver.resolve(order, candidates, memory)
         }
-        val c = Phrasebook.Context(state.value.position, _nearby.value, memory, language)
+        val c = Phrasebook.Context(state.value.position, _nearby.value, memory, language, driving)
         val reply = obey(resolution, c)
         Log.i(TAG, "«$order» → ${resolution.command::class.simpleName} en ${SystemClock.elapsedRealtime() - started} ms (modelo ${model?.let { if (it.ready) "listo" else "cargando" } ?: "ausente"}) · «$reply»")
         if (reply.isNotEmpty()) memory.remember(order, reply)
@@ -714,7 +721,7 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         if (text.isNullOrBlank()) return
         lastCueAt = now
         memory.focusOn(cue.place)
-        val c = Phrasebook.Context(state.position, _nearby.value, memory, language)
+        val c = Phrasebook.Context(state.position, _nearby.value, memory, language, driving)
         val reply = Phrasebook.passingBy(c, cue.place, cue.side, PassingBy.teaser(text))
         Log.i(TAG, "${cue.side} ${cue.place.name}: $reply")
         _offer.value = cue.place

@@ -30,6 +30,7 @@ import com.secretworld.auto.domain.SavedItinerary
 import com.secretworld.auto.domain.Tour
 import com.secretworld.auto.domain.Travellers
 import com.secretworld.auto.domain.VoiceCommand
+import com.secretworld.auto.domain.VoiceGrammar
 import com.secretworld.auto.domain.VoiceLanguage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +67,8 @@ class CarItineraries internal constructor(
     private val online: () -> Boolean,
     /** Empieza un recorrido por estas paradas, o se acaba (`null`). */
     private val onTour: (List<Place>?) -> Unit,
+    /** Si hay coche. Sin él —la app del móvil sola— no se empiezan recorridos. */
+    private val driving: Boolean = true,
 ) {
 
     /** Lo que hace falta del resto de la app: hablar, escuchar y el navegador. */
@@ -177,14 +180,19 @@ class CarItineraries internal constructor(
         creating?.takeIf { _view.value == null }?.let { asked ->
             hearCreating(asked, order, grammarSays, c)?.let { return it }
         }
-        val shelf = _library.value.takeIf { _view.value == null }
+        // La lista, si es lo de encima: abierta sin nada delante, o pedida con un recorrido en marcha.
+        // Con uno de ella abierto, «el cuarto itinerario» es de la lista; «el cuarto», una parada.
+        val shelf = _library.value.takeIf {
+            _view.value == null || shelfOnTop || (_view.value?.tour == null && ItineraryLibrary.mentionsItinerary(order))
+        }
         if (shelf != null && createsNew(order, grammarSays)) return askHow(c)
         if (shelf != null || (grammarSays == VoiceCommand.StartItinerary && !conversation.busy)) {
             val list = shelf ?: savedList()
             // En el coche la pregunta es cuál empezar: nombrar uno es empezarlo,
-            // no abrirlo para verlo, como en la pantalla de Pleos.
+            // no abrirlo para verlo, como en la pantalla de Pleos. Salvo si se pide
+            // verlo: «muéstrame el tercero».
             val choice = ItineraryLibrary.choose(order, list)
-                ?.let { if (it.action == ItineraryLibrary.Action.OPEN) it.copy(action = ItineraryLibrary.Action.START) else it }
+                ?.let { if (it.action == ItineraryLibrary.Action.OPEN && !ItineraryLibrary.wantsToSee(order)) it.copy(action = ItineraryLibrary.Action.START) else it }
                 ?: ItineraryLibrary.Choice(0, ItineraryLibrary.Action.START)
                     .takeIf { shelf != null && list.size == 1 && grammarSays == VoiceCommand.Yes }
             when {
@@ -222,7 +230,13 @@ class CarItineraries internal constructor(
     }
 
     /** Un itinerario nuevo, sin decir nada más de él: si ya dice cómo («dos horas de iglesias»), se hace. */
-    private fun createsNew(order: String, grammarSays: VoiceCommand?): Boolean = when (grammarSays) {
+    private fun createsNew(order: String, grammarSays: VoiceCommand?): Boolean = when {
+        // «Muéstrame el quinto itinerario» lleva «itinerario» y es elegir uno de la lista, no crear otro.
+        VoiceGrammar.ordinal(order) != null || ItineraryLibrary.wantsToSee(order) -> false
+        else -> createsNewByGrammar(order, grammarSays)
+    }
+
+    private fun createsNewByGrammar(order: String, grammarSays: VoiceCommand?): Boolean = when (grammarSays) {
         VoiceCommand.BuildItinerary, is VoiceCommand.NavigateToNamed, is VoiceCommand.FindPlaces, is VoiceCommand.TakeMeThere -> false
         is VoiceCommand.PlanItinerary -> grammarSays.request == ItineraryRequest()
         else -> ItineraryRequests.creates(order)
@@ -522,7 +536,15 @@ class CarItineraries internal constructor(
             _view.value = View(step.proposal, tour = null)
             voice.askBack(Phrasebook.itinerarySaved(c))
         }
-        is ItineraryConversation.Step.Start -> {
+        // Solo en el móvil: se guarda y se dice que para empezar hay que ir al coche.
+        is ItineraryConversation.Step.Start -> if (!driving) {
+            _library.value = null
+            _routes.value = null
+            keep(step.proposal)
+            conversation.resumed(step.proposal)
+            _view.value = View(step.proposal, tour = null)
+            voice.sayBack(Phrasebook.startNeedsCar(c))
+        } else {
             _library.value = null
             _routes.value = null
             keep(step.proposal)
@@ -693,6 +715,12 @@ class CarItineraries internal constructor(
 
     // ------------------------------------------------------------------ guardados
 
+    /**
+     * Los guardados se pidieron con un recorrido a la vista —en marcha, o
+     * retomado al abrir la app—: «el tercero» es de la lista, no del recorrido.
+     */
+    private var shelfOnTop = false
+
     private fun savedList(): List<SavedItinerary> = saved.all(here(), nowMinute())
 
     private fun keep(proposal: ItineraryProposal) {
@@ -706,6 +734,7 @@ class CarItineraries internal constructor(
         _question.value = null
         _routes.value = null
         _library.value = list
+        shelfOnTop = _view.value != null
         creating = if (list.isEmpty()) Creating.HOW else null
         return voice.askBack(if (list.isEmpty()) Phrasebook.noneSavedYet(c) else ask)
     }
@@ -713,6 +742,7 @@ class CarItineraries internal constructor(
     /** Lo elegido de los guardados: empezarlo, verlo o borrarlo. */
     private fun choose(list: List<SavedItinerary>, choice: ItineraryLibrary.Choice, c: Phrasebook.Context): String {
         creating = null
+        shelfOnTop = false
         val item = list[choice.index]
         return when (choice.action) {
             ItineraryLibrary.Action.START -> {
@@ -957,7 +987,7 @@ class CarItineraries internal constructor(
         return OnTheWay.between(here(), to.position, candidates, exclude = stops.map { it.id }.toSet())
     }
 
-    private fun context() = Phrasebook.Context(here(), around(), memory, language)
+    private fun context() = Phrasebook.Context(here(), around(), memory, language, driving)
 
     private fun nowMinute(): Int = LocalTime.now().let { it.hour * 60 + it.minute }
 
