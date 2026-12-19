@@ -82,7 +82,8 @@ class PlaceCache(root: File) {
         override suspend fun search(query: String, near: Coordinates, limit: Int, category: String?, within: Bounds?): List<Place> =
             // El tamaño del área va en la clave: con el radio de acción a 10 km se
             // devolvía lo guardado con 3, y ampliarlo no traía nada nuevo.
-            around(near, "q:${category ?: query.lowercase().trim()}${within?.let { ":zona${(it.sizeMeters / 1000).roundToInt()}km" }.orEmpty()}", language) {
+            // «q2»: desde que se guarda lo que se sabe de cada sitio; lo de antes no lo traía.
+            around(near, "q2:${category ?: query.lowercase().trim()}${within?.let { ":zona${(it.sizeMeters / 1000).roundToInt()}km" }.orEmpty()}", language) {
                 delegate.search(query, near, limit, category, within)
             }
                 // También lo guardado: una semana de caché podía conservar resultados de otro continente.
@@ -152,6 +153,7 @@ internal data class StoredPlace(
     val contentLanguage: String? = null,
     val kind: String? = null,
     val address: String? = null,
+    val tags: Map<String, String> = emptyMap(),
 ) {
     fun toPlace() = Place(
         id = id,
@@ -165,6 +167,7 @@ internal data class StoredPlace(
         contentLanguage = contentLanguage?.let { VoiceLanguage.fromTag(it) },
         kind = kind,
         address = address,
+        tags = tags,
     )
 
     companion object {
@@ -181,6 +184,7 @@ internal data class StoredPlace(
             contentLanguage = place.contentLanguage?.code,
             kind = place.kind,
             address = place.address,
+            tags = place.tags,
         )
     }
 }

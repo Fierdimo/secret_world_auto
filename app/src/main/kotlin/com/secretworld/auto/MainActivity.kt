@@ -3109,11 +3109,11 @@ class MainActivity : ComponentActivity() {
             searchResults.value = results
             searchQuery.value = listOfNotNull(query, where?.name).joinToString(" · ")
             if (results.isEmpty()) {
-                narration.say(Phrasebook.nothingFound(c, query)) { voiceInput.listenForAnswer() }
+                narration.say(Phrasebook.nothingFound(c, query, where?.name)) { voiceInput.listenForAnswer() }
                 return@launch
             }
             memory.listed(results)
-            val reply = Phrasebook.found(c, query, results.take(SEARCH_SPOKEN), area = where?.name)
+            val reply = Phrasebook.found(c, query, results.take(SEARCH_SPOKEN), area = where?.name, total = results.size)
             memory.remember(query, reply)
             narration.say(reply) { voiceInput.listenForAnswer() }
         }.also { job ->

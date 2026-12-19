@@ -75,6 +75,8 @@ data class Place(
     val kind: String? = null,
     /** Dirección corta, para decirla al enumerar resultados de búsqueda. */
     val address: String? = null,
+    /** Lo que el mapa sabe de un sitio buscado, con las claves de OpenStreetMap: `stars`, `cuisine`, `website`… */
+    val tags: Map<String, String> = emptyMap(),
 ) {
     fun hasNarrationIn(language: VoiceLanguage): Boolean = language in languages
 

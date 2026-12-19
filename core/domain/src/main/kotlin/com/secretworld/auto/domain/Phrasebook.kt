@@ -64,9 +64,9 @@ object Phrasebook {
         val ask = pick(
             c,
             c.say(
-                en = listOf("Which one?", "Want to hear about any of them?", "Say the name, or first, second, third."),
-                es = listOf("¿Cuál?", "¿Te cuento alguno?", "Di el nombre, o primero, segundo, tercero."),
-                it = listOf("Quale?", "Vuoi che te ne racconti uno?", "Dimmi il nome, oppure primo, secondo, terzo."),
+                en = listOf("Which one?", "Want to hear about any of them?", "Which one do you fancy?"),
+                es = listOf("¿Cuál?", "¿Te cuento alguno?", "¿Cuál te interesa?"),
+                it = listOf("Quale?", "Vuoi che te ne racconti uno?", "Quale ti interessa?"),
             ),
         )
         return "$opening$list. $ask"
@@ -145,9 +145,9 @@ object Phrasebook {
      * dos segundos en un móvil lento, y así suena la que toque al instante.
      */
     fun searchingVariants(c: Context, query: String): List<String> = c.say(
-        en = listOf("Looking for $query nearby.", "Let me see what's around for $query.", "One moment, checking $query near you."),
-        es = listOf("Busco $query por aquí.", "A ver qué hay de $query cerca.", "Un momento, miro $query cerca de ti."),
-        it = listOf("Cerco $query qui vicino.", "Vediamo cosa c'è di $query qui intorno.", "Un momento, controllo $query vicino a te."),
+        en = listOf("Sure, let me look for $query nearby.", "Okay, let me see what's around for $query.", "One moment, I'm checking $query near you."),
+        es = listOf("Vale, busco $query por aquí cerca.", "Muy bien, a ver qué hay de $query cerca.", "Un momento, miro $query cerca de ti."),
+        it = listOf("Va bene, cerco $query qui vicino.", "D'accordo, vediamo cosa c'è di $query qui intorno.", "Un momento, controllo $query vicino a te."),
     )
 
     fun lookingFor(c: Context, name: String): String = c.say(
@@ -175,10 +175,14 @@ object Phrasebook {
     /** ¿Es este el sitio pedido? Ver [NameMatcher]. */
     fun sameName(asked: String, found: String): Boolean = NameMatcher.matches(asked, found)
 
-    fun searchingIn(c: Context, query: String, area: String): String = c.say(
-        en = "Looking for $query in $area.",
-        es = "Busco $query en $area.",
-        it = "Cerco $query a $area.",
+    /** Se dice nada más pedirlo, para que no haya un silencio de varios segundos mientras se busca. */
+    fun searchingIn(c: Context, query: String, area: String): String = pick(
+        c,
+        c.say(
+            en = listOf("Sure, let me look for $query in $area. One moment.", "Okay, I'm checking what $query there are in $area."),
+            es = listOf("Vale, busco $query en $area. Dame un momento.", "Muy bien, miro qué $query hay en $area."),
+            it = listOf("Va bene, cerco $query a $area. Un attimo.", "D'accordo, guardo che $query ci sono a $area."),
+        ),
     )
 
     fun areaNotFound(c: Context, area: String): String = c.say(
@@ -197,58 +201,73 @@ object Phrasebook {
         it = "Adesso non c'è connessione, e di questo non ho niente di salvato qui.",
     )
 
-    fun nothingFound(c: Context, query: String): String = c.say(
+    fun nothingFound(c: Context, query: String, area: String? = null): String = if (area != null) c.say(
+        en = "I've looked in $area and I can't find $query there, not even close by. Want me to look for something else?",
+        es = "He mirado en $area y no encuentro $query, ni siquiera cerca. ¿Busco otra cosa?",
+        it = "Ho guardato a $area e non trovo $query, neanche lì vicino. Cerco qualcos'altro?",
+    ) else c.say(
         en = "I can't find $query around here. Want me to look for something else?",
         es = "No encuentro $query por aquí cerca. ¿Busco otra cosa?",
         it = "Non trovo $query qui vicino. Cerco qualcos'altro?",
     )
 
     /**
-     * Los resultados, como los daría alguien que va en el coche: nombre, qué
-     * es, y cuánto se tarda **conduciendo**, que es lo que importa al volante.
+     * Los resultados, como los daría alguien que va en el coche.
+     *
+     * Cerca: cuántos hay, y de cada uno el nombre y cuánto se tarda
+     * **conduciendo**, que es lo que importa al volante.
+     * En otra zona ([area]): cuántos hay allí y, como la distancia al coche no
+     * dice nada, lo que se sabe de cada uno, empezando por los más conocidos.
+     * [beside]: en la zona no había, y estos son de justo al lado.
      * Termina ofreciendo llevar, y deja la lista en memoria para "el segundo".
      */
-    /** @param area dónde se buscó, si no fue alrededor del coche. */
-    fun found(c: Context, query: String, results: List<Place>, area: String? = null): String {
+    fun found(c: Context, query: String, results: List<Place>, area: String? = null, total: Int = results.size, beside: String? = null): String {
+        val elsewhere = area != null || beside != null
         val items = results.map { place ->
-            val minutes = drivingMinutes(c.here.distanceTo(place.position))
-            val what = place.kind?.takeIf { !place.name.contains(it, ignoreCase = true) }?.let { ", $it" }.orEmpty()
-            val away = c.say(
-                en = if (minutes <= 1) "a minute away" else "$minutes minutes away",
-                es = if (minutes <= 1) "a un minuto" else "a $minutes minutos",
-                it = if (minutes <= 1) "a un minuto" else "a $minutes minuti",
-            )
-            "${shortName(place)}$what, $away"
+            if (elsewhere) {
+                listOfNotNull(shortName(place), PlaceFacts.spoken(place, c.language)).joinToString(", ")
+            } else {
+                val minutes = drivingMinutes(c.here.distanceTo(place.position))
+                val what = place.kind?.takeIf { !place.name.contains(it, ignoreCase = true) }?.let { ", $it" }.orEmpty()
+                "${shortName(place)}$what, " + c.say(
+                    en = if (minutes <= 1) "a minute away" else "$minutes minutes away",
+                    es = if (minutes <= 1) "a un minuto" else "a $minutes minutos",
+                    it = if (minutes <= 1) "a un minuto" else "a $minutes minuti",
+                )
+            }
         }
-        // En otra zona se dice cuál: "por aquí" era falso si se pidió Bocagrande.
-        val opening = if (area != null) {
-            pick(
-                c,
-                c.say(
-                    en = listOf("In $area there's ", "I found in $area ", "$area has "),
-                    es = listOf("En $area tienes ", "En $area he encontrado ", "En $area hay "),
-                    it = listOf("A $area c'è ", "A $area ho trovato ", "A $area: "),
-                ),
+        val count = when {
+            beside != null -> c.say(
+                en = "Inside $beside itself I didn't find any, but right next to it there are a few.",
+                es = "Dentro de $beside no he encontrado, pero justo al lado hay algunos.",
+                it = "Proprio a $beside non ne ho trovati, ma qui accanto ce ne sono alcuni.",
             )
-        } else {
-            pick(
-                c,
-                c.say(
-                    en = listOf("Nearby there's ", "I found ", "Around here: "),
-                    es = listOf("Cerca tienes ", "He encontrado ", "Por aquí hay "),
-                    it = listOf("Qui vicino c'è ", "Ho trovato ", "Qui intorno: "),
-                ),
-            )
+            area != null -> when (total) {
+                1 -> c.say(en = "In $area I found just one option.", es = "En $area he encontrado una sola opción.", it = "A $area ho trovato una sola opzione.")
+                else -> c.say(en = "In $area I found $total options.", es = "En $area he encontrado $total opciones.", it = "A $area ho trovato $total opzioni.")
+            }
+            else -> when (total) {
+                1 -> c.say(en = "There's one nearby.", es = "Hay uno cerca.", it = "Ce n'è uno qui vicino.")
+                else -> c.say(en = "I found $total nearby.", es = "He encontrado $total cerca.", it = "Ne ho trovati $total qui vicino.")
+            }
+        }
+        // Se dice por qué van esos primero, si se sabe algo de ellos; si no, que son solo algunos.
+        val lead = when {
+            results.size == 1 -> ""
+            elsewhere && results.any { PlaceFacts.spoken(it, c.language) != null } ->
+                c.say(en = "I'll start with the best known: ", es = "Te cuento primero los más conocidos: ", it = "Ti dico prima i più noti: ")
+            elsewhere -> c.say(en = "Some of them: ", es = "Algunos son ", it = "Alcuni sono ")
+            else -> c.say(en = "The closest: ", es = "Los más cercanos son ", it = "I più vicini sono ")
         }
         val ask = pick(
             c,
             c.say(
-                en = listOf("Want me to take you to one?", "Which one?", "Say the name, or first, second, third."),
-                es = listOf("¿Te llevo a alguno?", "¿A cuál vamos?", "Di el nombre, o primero, segundo, tercero."),
-                it = listOf("Ti porto in uno di questi?", "Dove andiamo?", "Dimmi il nome, oppure primo, secondo, terzo."),
+                en = listOf("Want me to take you to one?", "Which one shall we go to?"),
+                es = listOf("¿Te llevo a alguno?", "¿A cuál vamos?"),
+                it = listOf("Ti porto in uno di questi?", "Dove andiamo?"),
             ),
         )
-        return "$opening${joined(c, items)}. $ask"
+        return "$count $lead${joined(c, items)}. $ask"
     }
 
     /**

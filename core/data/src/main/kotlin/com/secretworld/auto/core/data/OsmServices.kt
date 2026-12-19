@@ -150,6 +150,7 @@ class OsmPlaceSearch(
                 .addQueryParameter("bounded", "1")
                 .addQueryParameter("format", "jsonv2")
                 .addQueryParameter("addressdetails", "1")
+                .addQueryParameter("extratags", "1")
                 .addQueryParameter("limit", limit.coerceIn(1, NOMINATIM_MAX).toString())
                 .addQueryParameter("accept-language", language.code)
                 .build()
@@ -175,6 +176,9 @@ class OsmPlaceSearch(
                     summary = null,
                     kind = hit.text("type")?.replace('_', ' '),
                     address = street,
+                    tags = (hit["extratags"] as? JsonObject).orEmpty().mapNotNull { (key, value) ->
+                        (value as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { key in KEPT_TAGS || key.removePrefix("contact:") in KEPT_TAGS }?.let { key to it }
+                    }.toMap(),
                 )
             }
         }.onFailure { Log.w(OSM_TAG, "búsqueda «$what»: ${it.message}") }.getOrNull()
@@ -186,6 +190,9 @@ class OsmPlaceSearch(
     )
 
     private companion object {
+        /** Lo que se guarda de lo que el mapa sabe de cada sitio: ver [com.secretworld.auto.domain.PlaceFacts]. */
+        val KEPT_TAGS = setOf("stars", "cuisine", "swimming_pool", "website", "phone", "opening_hours", "email")
+
         /** Lo más que devuelve Nominatim por petición. */
         const val NOMINATIM_MAX = 40
         /** Sin zona, una categoría se busca en ~5 km alrededor. */

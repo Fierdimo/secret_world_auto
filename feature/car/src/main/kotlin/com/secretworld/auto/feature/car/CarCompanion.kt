@@ -30,6 +30,7 @@ import com.secretworld.auto.domain.VoiceGrammar
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.PassingBy
 import com.secretworld.auto.domain.Phrasebook
+import com.secretworld.auto.domain.PlaceFacts
 import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.PlaceKinds
 import com.secretworld.auto.domain.VehicleState
@@ -39,6 +40,8 @@ import com.secretworld.auto.feature.voice.Gemma4Download
 import com.secretworld.auto.feature.voice.RemoteLanguageModel
 import com.secretworld.auto.feature.voice.SharedRemoteLanguageModel
 import com.secretworld.auto.feature.voice.NarrationController
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -328,7 +331,8 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
     }
 
     /** Busca [words] alrededor o en [area] —un barrio, el centro, otra ciudad—, y lo enseña en el mapa y en la lista. */
-    private fun find(words: String, category: String?, area: String?, speak: Boolean) {
+    /** @param said lo que se dice al empezar, si [speak]; lo encontrado espera a que termine de decirse. */
+    private fun find(words: String, category: String?, area: String?, speak: Boolean, said: String? = null) {
         findJob?.cancel()
         areaMissed = null
         val what = words.replaceFirstChar { it.uppercase() }
@@ -336,7 +340,11 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
         _found.value = Found(listOfNotNull(what, named?.replaceFirstChar { it.uppercase() }).joinToString(" · "), emptyList(), searching = true, elsewhere = area != null)
         findJob = scope.launch {
             val here = state.value.position
+            // Se dice qué se busca mientras se busca; lo encontrado espera a que termine de decirlo.
+            val announced = CompletableDeferred<Unit>()
+            if (speak && said != null) narration.say(said) { announced.complete(Unit) } else announced.complete(Unit)
             val where = area?.let { locate(it, here) }
+            if (area != null && where == null) withTimeoutOrNull(ANNOUNCE_WAIT_MS) { announced.await() }
             if (area != null && where == null) {
                 _found.value = null
                 val c = Phrasebook.Context(here, _nearby.value, memory, language)
@@ -359,14 +367,15 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             }
             // El radar es redondo y el barrio no: si dentro hay, solo lo de dentro. Si no hay, lo de al lado, sin decir que es de allí.
             val inside = where?.bounds?.let { bounds -> results.filter { it.position in bounds } }
-            val shown = inside?.ifEmpty { null } ?: results
+            val shown = (inside?.ifEmpty { null } ?: results).let { if (where != null) PlaceFacts.ranked(it, where.position) else it }
             val missing = inside != null && inside.isEmpty()
             Log.i(TAG, "«$words»${where?.let { " en ${it.name}" }.orEmpty()}: ${shown.size} resultados")
             _found.value = Found(if (missing) what else title, shown, searching = false, elsewhere = where != null)
             memory.listed(shown)
             if (!speak) return@launch
+            withTimeoutOrNull(ANNOUNCE_WAIT_MS) { announced.await() }
             val c = Phrasebook.Context(here, _nearby.value, memory, language)
-            if (shown.isEmpty()) say(if (network.online) Phrasebook.nothingFound(c, words) else Phrasebook.offline(c)) else ask(Phrasebook.found(c, words, shown.take(SEARCH_SPOKEN), area = where?.name?.takeIf { !missing }))
+            if (shown.isEmpty()) say(if (network.online) Phrasebook.nothingFound(c, words, where?.name) else Phrasebook.offline(c)) else ask(Phrasebook.found(c, words, shown.take(SEARCH_SPOKEN), area = where?.name?.takeIf { !missing }, total = shown.size, beside = where?.name?.takeIf { missing }))
         }
     }
 
@@ -443,8 +452,8 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
             val area = order.trim().trimEnd('.', '?', '!').replace(AREA_OPENING, "")
             val bare = understood.isEmpty() || understood.first().command is VoiceCommand.NavigateToNamed
             if (bare && area.isNotEmpty() && area.split(' ').size <= 5) {
-                find(words, category, area.lowercase(), speak = true)
-                val reply = say(Phrasebook.searchingIn(Phrasebook.Context(state.value.position, _nearby.value, memory, language), words, spokenArea(area)))
+                val reply = Phrasebook.searchingIn(Phrasebook.Context(state.value.position, _nearby.value, memory, language), words, spokenArea(area))
+                find(words, category, area.lowercase(), speak = true, said = reply)
                 Log.i(TAG, "«$order» → zona · «$reply»")
                 memory.remember(order, reply)
                 return
@@ -532,8 +541,9 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
                 // Como en Pleos: se busca aquí, alrededor o en la zona que diga, y se
                 // enseña en el mapa. El navegador, solo para ir.
                 val id = VoiceGrammar.searchCategoryOf(command.query)
-                find(CarCategory.of(id)?.words?.invoke(language) ?: command.query, id, command.area, speak = true)
-                say(command.area?.let { Phrasebook.searchingIn(c, command.query, spokenArea(it)) } ?: Phrasebook.searching(c, command.query))
+                val reply = command.area?.let { Phrasebook.searchingIn(c, command.query, spokenArea(it)) } ?: Phrasebook.searching(c, command.query)
+                find(CarCategory.of(id)?.words?.invoke(language) ?: command.query, id, command.area, speak = true, said = reply)
+                reply
             }
 
             VoiceCommand.Yes -> when {
@@ -748,6 +758,9 @@ class CarCompanion(context: Context, private val scope: CoroutineScope) {
 
         /** De lo buscado, cuántos se dicen en voz alta: la lista enseña más. */
         const val SEARCH_SPOKEN = 3
+
+        /** Lo más que se espera a terminar «busco…» antes de decir lo encontrado. */
+        const val ANNOUNCE_WAIT_MS = 6_000L
 
         /** Cuánto vale el sí después de un aviso. */
         const val OFFER_MS = 30_000L

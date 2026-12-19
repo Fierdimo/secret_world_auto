@@ -16,6 +16,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.secretworld.auto.domain.PlaceFacts
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
@@ -122,7 +123,8 @@ class FoundScreen internal constructor(
                 list.addItem(
                     Row.Builder()
                         .setTitle("${index + 1}. ${place.name}")
-                        .addText(distance(here.distanceTo(place.position)))
+                        // En otra zona, lo que se sabe de él; la distancia al coche no dice nada.
+                        .addText(if (found.elsewhere) PlaceFacts.describe(place, companion.language).ifEmpty { listOfNotNull(place.address ?: place.kind?.replaceFirstChar { it.uppercase() }) }.joinToString(" · ") else distance(here.distanceTo(place.position)))
                         .setOnClickListener { open(place) }
                         .build(),
                 )
