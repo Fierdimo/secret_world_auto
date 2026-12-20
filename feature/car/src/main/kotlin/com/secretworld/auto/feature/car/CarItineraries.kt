@@ -291,7 +291,7 @@ class CarItineraries internal constructor(
     private fun addNamed(name: String, c: Phrasebook.Context): String {
         planJob?.cancel()
         planJob = scope.launch {
-            val place = runCatching { areas.find(name, here(), within = null, language = language) }.getOrNull()?.firstOrNull()
+            val place = runCatching { areas.find(name, lookingAt() ?: here(), within = null, language = language) }.getOrNull()?.firstOrNull()
             when {
                 // Lo que se busca por nombre puede ser un café; aquí es una parada.
                 place != null -> addStop(place.copy(kind = null))
@@ -329,7 +329,8 @@ class CarItineraries internal constructor(
     fun obey(command: VoiceCommand, c: Phrasebook.Context): String? = when (command) {
         is VoiceCommand.PlanItinerary -> step(conversation.request(command.request, profiles.load()), c)
         // En el coche no se arma a mano tocando el mapa: se pide, y pregunta lo que falte.
-        VoiceCommand.BuildItinerary -> step(conversation.request(ItineraryRequest(), profiles.load()), c)
+        // En el móvil sí: uno en blanco, y se le añade lo que se vaya viendo.
+        VoiceCommand.BuildItinerary -> if (driving) step(conversation.request(ItineraryRequest(), profiles.load()), c) else blank(c)
         VoiceCommand.StartItinerary -> {
             val list = savedList()
             when (list.size) {
@@ -457,6 +458,40 @@ class CarItineraries internal constructor(
         // También se puede decir.
         creating = Creating.FIRST_STOP
     }
+
+    /** Uno en blanco: el primer sitio que se añada lo empieza. */
+    private fun blank(c: Phrasebook.Context): String {
+        planJob?.cancel()
+        editingId = null
+        conversation.reset()
+        _library.value = null
+        _routes.value = null
+        _question.value = null
+        _view.value = null
+        return voice.sayBack(Phrasebook.blankItinerary(c))
+    }
+
+    /** El guardado que se está cambiando, si se cambia uno: lo que se añada va a él. */
+    val editingSaved: String? get() = editingId
+
+    /**
+     * Uno guardado, abierto tocando en el móvil: lo que se añada o se quite de
+     * viva voz va a ese y se guarda al momento, como al abrirlo diciéndolo.
+     */
+    fun edit(item: SavedItinerary) {
+        if (tour != null || editingId == item.id) return
+        creating = null
+        editingId = item.id
+        conversation.resumed(item.proposal)
+        _view.value = View(item.proposal, tour = null)
+        memory.listed(item.proposal.stops)
+    }
+
+    /** Lo que se mira en la pantalla del móvil: ahí se busca un sitio nombrado para añadirlo. */
+    var lookingAt: () -> Coordinates? = { null }
+
+    /** «Agrega el Museo Británico»: no está entre lo que se ve, se busca por su nombre. */
+    fun addByName(name: String): String = addNamed(name, context())
 
     /** Un sitio elegido a mano: empieza un itinerario con él, o lo añade al de la vista. */
     fun addStop(place: Place): String? {
@@ -706,7 +741,9 @@ class CarItineraries internal constructor(
         editingId = null
         _library.value = null
         _routes.value = null
-        val proposal = ItineraryDesigner.startedWith(place, here(), nowMinute())
+        // Armado mirando otra ciudad: se sale del primer sitio, no de donde se está.
+        val from = here().takeIf { it.distanceTo(place.position) < FAR_FROM_METERS } ?: place.position
+        val proposal = ItineraryDesigner.startedWith(place, from, nowMinute())
         conversation.proposed(proposal)
         _view.value = View(proposal, tour = null)
         memory.listed(proposal.stops)
@@ -995,6 +1032,9 @@ class CarItineraries internal constructor(
     private fun Voice.askBack(text: String): String = text.also { ask(it) }
 
     private companion object {
+        /** Más lejos que esto, uno nuevo sale de su primer sitio y no de donde se está. */
+        const val FAR_FROM_METERS = 50_000.0
+
         const val TAG = "SWItinerary"
         /** Un recorrido no sale de la ciudad. El mismo radio que en el teléfono: así lo guardado vale para los dos. */
         const val CITY_KM = 8

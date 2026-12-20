@@ -896,10 +896,10 @@ object VoiceGrammar {
         "start my itinerary", "start the itinerary", "begin my itinerary",
     )
     private val BUILD_ITINERARY = listOf(
-        "mi propio itinerario", "itinerario a mano", "itinerario vacio", "itinerario a mi manera", "yo elijo los sitios",
+        "mi propio itinerario", "itinerario a mano", "itinerario vacio", "itinerario en blanco", "itinerario desde cero", "itinerario a mi manera", "yo elijo los sitios",
         "armarlo yo", "lo armo yo", "itinerario personalizado",
-        "il mio itinerario personale", "itinerario a mano", "itinerario vuoto", "scelgo io i posti",
-        "my own itinerary", "build my own", "empty itinerary", "i ll pick the places",
+        "il mio itinerario personale", "itinerario a mano", "itinerario vuoto", "itinerario da zero", "scelgo io i posti",
+        "my own itinerary", "build my own", "empty itinerary", "blank itinerary", "itinerary from scratch", "i ll pick the places",
     )
     private val SHOW_ITINERARIES = listOf(
         "mis itinerarios", "itinerarios guardados", "muestra los itinerarios", "muestrame los itinerarios", "ver los itinerarios",

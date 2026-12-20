@@ -11,6 +11,9 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import com.secretworld.auto.domain.Coordinates
+import com.secretworld.auto.domain.ItineraryProposal
+import com.secretworld.auto.domain.SavedItinerary
 import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.RadiusRequests
 import com.secretworld.auto.domain.ScreenRequests
@@ -60,8 +63,14 @@ class PhoneVoice private constructor(context: Context) {
         /** «Muéstrame los itinerarios». */
         data object Trips : Screen
 
-        /** Uno elegido de viva voz: se reconoce entre los guardados por sus paradas. */
-        data class Trip(val stops: List<String>) : Screen
+        /**
+         * Uno elegido o propuesto de viva voz. Si está guardado se reconoce por
+         * sus paradas; si no, se enseña [proposal] para verlo antes de guardarlo.
+         */
+        data class Trip(val stops: List<String>, val proposal: ItineraryProposal, val savedId: String?) : Screen
+
+        /** Los recorridos que propone la voz, para elegir. Se leen de [routes]. */
+        data object Routes : Screen
 
         /** «Ve al inicio», «atrás», «abre los ajustes». */
         data class Go(val target: ScreenRequests.Target) : Screen
@@ -86,6 +95,43 @@ class PhoneVoice private constructor(context: Context) {
     fun say(text: String) = companion.narration.say(text)
 
     val language get() = companion.language
+
+    private var shownPlaces: List<Place> = emptyList()
+    private var shownFocus: Place? = null
+    private var shownCenter: Coordinates? = null
+
+    init {
+        companion.screenPlaces = { shownPlaces }
+        companion.focusedPlace = { shownFocus }
+        companion.lookingAt { shownCenter }
+    }
+
+    /**
+     * Lo que se ve en la pantalla: los sitios del mapa, el de la ficha de delante
+     * y dónde se mira. «Agrega la Tate Modern» o «agrega este» van con esto.
+     */
+    fun showing(places: List<Place>, focused: Place?, center: Coordinates?) {
+        shownPlaces = places
+        shownFocus = focused
+        shownCenter = center
+    }
+
+    /** Uno guardado abierto tocando: lo que se diga después que se añada va a él. */
+    fun editing(trip: SavedItinerary) = companion.editItinerary(trip)
+
+    /** Los recorridos propuestos de viva voz, mientras se eligen. */
+    val routes get() = companion.routes
+
+    /** Elegido tocando, como si se hubiera dicho «el segundo». */
+    fun pickRoute(index: Int) {
+        companion.pickRoute(index)
+    }
+
+    fun moreRoutes() {
+        companion.moreRoutes()
+    }
+
+    fun closeRoutes() = companion.closeRoutes()
 
     /** Se cerró el mapa de lo buscado tocando. */
     fun closeFound() = companion.closeFound()
@@ -116,8 +162,11 @@ class PhoneVoice private constructor(context: Context) {
             companion.found.map { it?.title }.distinctUntilChanged().collect { if (it != null) _screens.emit(Screen.Found) }
         }
         scope.launch {
-            companion.itinerary.map { view -> view?.proposal?.stops?.map { it.id } }.distinctUntilChanged()
-                .collect { stops -> if (stops != null) _screens.emit(Screen.Trip(stops)) }
+            companion.itinerary.map { view -> view?.proposal }.distinctUntilChanged { a, b -> a?.stops?.map { it.id } == b?.stops?.map { it.id } }
+                .collect { proposal -> if (proposal != null) _screens.emit(Screen.Trip(proposal.stops.map { it.id }, proposal, companion.editingItinerary)) }
+        }
+        scope.launch {
+            companion.routes.map { it != null }.distinctUntilChanged().collect { if (it) _screens.emit(Screen.Routes) }
         }
         companion.actions = object : CarCompanion.Actions {
             // En el móvil no hay pantallas del coche: lo que se ve lo cuenta la voz.

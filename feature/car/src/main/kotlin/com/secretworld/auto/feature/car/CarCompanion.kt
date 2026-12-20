@@ -15,6 +15,8 @@ import com.secretworld.auto.core.data.SecretWorldApi
 import com.secretworld.auto.core.data.WikipediaPlaces
 import com.secretworld.auto.core.platform.DeviceVehicleSource
 import com.secretworld.auto.core.platform.NetworkWatcher
+import com.secretworld.auto.domain.SavedItinerary
+import com.secretworld.auto.domain.ItineraryRequests
 import com.secretworld.auto.domain.Area
 import com.secretworld.auto.domain.Ambiguity
 import com.secretworld.auto.domain.ConversationMemory
@@ -389,6 +391,21 @@ class CarCompanion(
         }
     }
 
+    /** Lo que se ve en la pantalla del móvil, y el que está delante: se puede nombrar o decir «este». */
+    var screenPlaces: () -> List<Place> = { emptyList() }
+    var focusedPlace: () -> Place? = { null }
+
+    /** Lo que se mira en el mapa del móvil, para buscar ahí lo que se nombre. */
+    fun lookingAt(where: () -> Coordinates?) {
+        itineraries.lookingAt = where
+    }
+
+    /** Uno guardado abierto en el móvil: lo que se añada va a él. */
+    fun editItinerary(item: SavedItinerary) = itineraries.edit(item)
+
+    /** El guardado que se está cambiando, si alguno. */
+    val editingItinerary: String? get() = itineraries.editingSaved
+
     /** Cuántos de alrededor se han dicho, si es lo último que se dijo: «dime más» sigue desde ahí. */
     private var nearbyTold = 0
 
@@ -450,7 +467,8 @@ class CarCompanion(
      */
     suspend fun hear(readings: List<String>) {
         val order = readings.firstOrNull() ?: return
-        val candidates = (_nearby.value + around).distinctBy { it.id }
+        // En el móvil, también lo que se ve en su pantalla: «agrega la Tate Modern» mirando Londres.
+        val candidates = (screenPlaces() + _nearby.value + around).distinctBy { it.id }
         val understood = readings.map { grammar.resolve(it, candidates, memory) }
             .filter { it.command !is VoiceCommand.NotUnderstood }
         fun picksListed(command: VoiceCommand) = when (command) {
@@ -487,6 +505,13 @@ class CarCompanion(
             memory.remember(order, reply)
             return
         }
+        // «Agrega este»: el sitio que se está mirando en la pantalla del móvil.
+        if (ItineraryRequests.addsThis(order)) focusedPlace()?.let { place ->
+            val reply = itineraries.addStop(place).orEmpty()
+            Log.i(TAG, "«$order» → añadir el que se ve (${place.name}) · «$reply»")
+            if (reply.isNotEmpty()) memory.remember(order, reply)
+            return
+        }
         val started = SystemClock.elapsedRealtime()
         // Antes que como una orden suelta, puede ser la respuesta a algo del
         // itinerario: "el segundo" con los guardados delante, "sí" a seguir.
@@ -501,6 +526,15 @@ class CarCompanion(
                 if (reply.isNotEmpty()) memory.remember(order, reply)
                 return
             }
+        }
+        // «Agrega el Museo Británico» y no es de lo que se ve ni de alrededor: se busca por su
+        // nombre, sin esperar al modelo.
+        val added = ItineraryRequests.addedName(order)
+        if (added != null && understood.none { it.command is VoiceCommand.AddToItinerary }) {
+            val reply = itineraries.addByName(added)
+            Log.i(TAG, "«$order» → añadir por nombre «$added» · «$reply»")
+            memory.remember(order, reply)
+            return
         }
         val resolution = if (Ambiguity.of(order)) {
             resolver.resolve(order, candidates, memory)

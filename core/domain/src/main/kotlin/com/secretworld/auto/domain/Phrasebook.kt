@@ -722,6 +722,13 @@ object Phrasebook {
         )
     }
 
+    /** Uno en blanco, desde el móvil: se arma mirando sitios y diciendo cuáles. */
+    fun blankItinerary(c: Context): String = c.say(
+        en = "Okay, a blank one. Look at places on the map and, when you see one you like, say «add» and its name.",
+        es = "Vale, uno en blanco. Mira sitios en el mapa y, cuando veas uno que te guste, dime «agrega» y su nombre.",
+        it = "Va bene, uno vuoto. Guarda i posti sulla mappa e, quando ne vedi uno che ti piace, dimmi «aggiungi» e il suo nome.",
+    )
+
     /** Un sitio tocado sin itinerario abierto: a cuál va. */
     fun whichItineraryFor(c: Context, place: Place): String = shortName(place).let { name ->
         c.say(

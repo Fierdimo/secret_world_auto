@@ -106,6 +106,7 @@ internal fun ExploreMap(
     onCreate: (City) -> Unit,
     onOpen: (String) -> Unit,
     onBack: () -> Unit,
+    onShowing: (List<Place>, Place?, Coordinates?) -> Unit = { _, _, _ -> },
 ) {
     BackHandler(onBack = onBack)
     val now = model.around
@@ -113,7 +114,7 @@ internal fun ExploreMap(
     val here = stringResource(R.string.new_here)
     var measuring by rememberSaveable { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Night)) {
-        if (now is PlanModel.Around.Found) Found(now, model, trips, covers, onOpen) else Waiting(now) { model.explore(city) }
+        if (now is PlanModel.Around.Found) Found(now, model, trips, covers, onOpen, onShowing) else Waiting(now) { model.explore(city) }
         Row(
             Modifier
                 .fillMaxWidth()
@@ -220,7 +221,14 @@ private fun Waiting(now: PlanModel.Around, retry: () -> Unit) {
 }
 
 @Composable
-private fun Found(found: PlanModel.Around.Found, model: PlanModel, trips: List<SavedItinerary>, covers: Map<String, Place>, onOpen: (String) -> Unit) {
+private fun Found(
+    found: PlanModel.Around.Found,
+    model: PlanModel,
+    trips: List<SavedItinerary>,
+    covers: Map<String, Place>,
+    onOpen: (String) -> Unit,
+    onShowing: (List<Place>, Place?, Coordinates?) -> Unit,
+) {
     val places = found.places
     // Al llegar más sitios cambian los puestos: si ya ha elegido uno, sigue en él; si no, en el más cercano.
     val pager = remember(places) { PagerState(places.indexOfFirst { it.id == model.chosen }.coerceAtLeast(0)) { places.size } }
@@ -228,6 +236,8 @@ private fun Found(found: PlanModel.Around.Found, model: PlanModel, trips: List<S
         snapshotFlow { pager.targetPage }.drop(1).collect { model.chosen = places.getOrNull(it)?.id }
     }
     val scope = rememberCoroutineScope()
+    // Lo que se ve, para la voz: «agrega este» es el de la ficha de delante.
+    LaunchedEffect(places, pager.targetPage) { onShowing(places, places.getOrNull(pager.targetPage), found.center) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     var adding by rememberSaveable { mutableStateOf<String?>(null) }
     val planned = remember(trips) { trips.flatMapTo(HashSet()) { trip -> trip.proposal.stops.map { it.id } } }

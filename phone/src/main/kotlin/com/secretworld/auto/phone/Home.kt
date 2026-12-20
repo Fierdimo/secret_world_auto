@@ -92,6 +92,7 @@ private const val MAP = "map"
 private const val NEW = "new"
 private const val OPTIONS = "options"
 private const val FOUND = "found"
+private const val ROUTES = "routes"
 
 /** Las secciones y lo que se abre desde ellas: entran de lado. Un itinerario se abre con su cerradura. */
 private val PAGES = setOf(HOME, SETTINGS, CAR, TRIPS, CITIES, SEARCH, MAP, NEW, OPTIONS)
@@ -144,6 +145,22 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice
         back()
     }
 
+    // Uno guardado a la vista: lo que se diga que se añada va a ese. Fuera de los mapas, nada que nombrar.
+    LaunchedEffect(screen, trips) {
+        trips.firstOrNull { it.id == screen }?.let { voice?.editing(it) }
+        if (screen != MAP && screen != FOUND) voice?.showing(emptyList(), null, null)
+    }
+
+    // Propuesto de viva voz y guardado diciéndolo («guárdalo»): se ve ya como guardado.
+    LaunchedEffect(trips, screen) {
+        if (screen != DRAFT || voice == null) return@LaunchedEffect
+        val shown = model.draft?.proposal?.stops?.map { it.id } ?: return@LaunchedEffect
+        trips.firstOrNull { trip -> trip.proposal.stops.map { it.id } == shown }?.let { trip ->
+            model.discard()
+            swap(trip.id)
+        }
+    }
+
     // Lo pedido de viva voz se ve: la lista de guardados o el elegido.
     val now by rememberUpdatedState(screen)
     val saved by rememberUpdatedState(trips)
@@ -151,8 +168,20 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice
         voice?.screens?.collect { asked ->
             when (asked) {
                 PhoneVoice.Screen.Trips -> if (now != TRIPS) open(TRIPS)
-                is PhoneVoice.Screen.Trip -> saved.firstOrNull { trip -> trip.proposal.stops.map { it.id } == asked.stops }
-                    ?.let { trip -> if (now != trip.id) open(trip.id) }
+                // Mirando sitios en un mapa y añadiendo de viva voz: se sigue mirando, la voz dice lo añadido.
+                is PhoneVoice.Screen.Trip -> if (now != MAP && now != FOUND) {
+                    val trip = asked.savedId?.let { id -> saved.firstOrNull { it.id == id } }
+                        ?: saved.firstOrNull { trip -> trip.proposal.stops.map { it.id } == asked.stops }
+                    when {
+                        trip != null -> if (now != trip.id) open(trip.id)
+                        // Propuesto y sin guardar: se ve como uno nuevo, con guardar y descartar.
+                        else -> {
+                            model.showSpoken(asked.proposal)
+                            if (now != DRAFT) open(DRAFT)
+                        }
+                    }
+                }
+                PhoneVoice.Screen.Routes -> if (now != ROUTES) open(ROUTES)
                 PhoneVoice.Screen.Found -> if (now != FOUND) open(FOUND)
                 is PhoneVoice.Screen.Radius -> {
                     val km = when (val change = asked.change) {
@@ -219,7 +248,7 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice
                 SEARCH -> SearchPage(model, explore, back)
                 MAP -> {
                     LaunchedEffect(Unit) { model.resumeExploring() }
-                    ExploreMap(model, trips, covers, onCreate = create, onOpen = open, onBack = back)
+                    ExploreMap(model, trips, covers, onCreate = create, onOpen = open, onBack = back, onShowing = { places, focused, center -> voice?.showing(places, focused, center) })
                 }
                 TRIPS -> TripsPage(
                     trips, covers, tripsScroll,
@@ -237,6 +266,12 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice
                         listening.closeFound()
                         // Mientras sale la pantalla, cerrar la búsqueda la vuelve a llamar: una vez basta.
                         if (path.last() == FOUND) back()
+                    })
+                }
+                ROUTES -> voice?.let { listening ->
+                    VoiceRoutes(listening, onBack = {
+                        listening.closeRoutes()
+                        if (path.last() == ROUTES) back()
                     })
                 }
                 NEW -> NewTrip(model, onDraft = { if (path.last() == NEW) swap(DRAFT) }, onOptions = { if (path.last() == NEW) open(OPTIONS) }, onBack = back)

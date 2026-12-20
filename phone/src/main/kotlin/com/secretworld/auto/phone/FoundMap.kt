@@ -100,6 +100,8 @@ private fun Results(found: CarCompanion.Found, voice: PhoneVoice) {
     val places = found.results
     val pager = remember(places) { PagerState { places.size } }
     val scope = rememberCoroutineScope()
+    // «Agrega este»: el de la ficha de delante.
+    LaunchedEffect(places, pager.targetPage) { voice.showing(places, places.getOrNull(pager.targetPage), places.firstOrNull()?.position) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + HEADER

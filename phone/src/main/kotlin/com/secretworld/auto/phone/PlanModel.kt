@@ -461,6 +461,12 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         feed(DRAFT)
     }
 
+    /** Uno propuesto de viva voz, a la vista antes de guardarlo. */
+    fun showSpoken(proposal: ItineraryProposal) {
+        touched = false
+        draft = SavedItinerary(DRAFT, 0, proposal)
+    }
+
     /** Vacío, para elegir las paradas a mano. */
     fun byHand() {
         val city = form.city ?: return

@@ -50,6 +50,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.secretworld.auto.domain.ItineraryProposal
+import com.secretworld.auto.domain.Place
 import com.secretworld.auto.domain.Experience
 import com.secretworld.auto.domain.Theme
 import com.secretworld.auto.feature.car.routeTitle
@@ -161,6 +163,42 @@ private fun OptionCard(experience: Experience, title: String, fact: String?, mod
         }
     }
 }
+
+/**
+ * Un recorrido propuesto de viva voz: como las de arriba, con su número —«el
+ * segundo» es el 2— en lugar del dato del sitio.
+ */
+@Composable
+internal fun SpokenRouteCard(anchor: Place, plan: ItineraryProposal, title: String, number: Int, onOpen: () -> Unit) {
+    PhotoCard(
+        Modifier.padding(horizontal = EDGE).widthIn(max = MAX_WIDTH).fillMaxWidth(), SHADE, onOpen,
+        photo = { Photo(anchor, OPTION_PHOTO_PX, Modifier.fillMaxSize()) },
+    ) {
+        Column(Modifier.height(SPOKEN_HEIGHT).padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(
+                    "$number · " + shortDuration(plan.minutes),
+                    Modifier.background(Night.copy(alpha = 0.72f), CircleShape).padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                )
+                RouteShape(plan.stops, Modifier.size(56.dp).background(Night.copy(alpha = 0.6f), CircleShape))
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Fitting(title, 2, MaterialTheme.typography.headlineMedium, MaterialTheme.colorScheme.onBackground)
+                Text(
+                    plan.stops.joinToString(" · ") { it.name.trim() },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private val SPOKEN_HEIGHT = 220.dp
 
 /** Un texto que cabe en sus líneas: si es largo, con la letra algo más pequeña. */
 @Composable

@@ -222,6 +222,38 @@ object ItineraryRequests {
     /** "Añade el castillo", "aggiungi il teatro", "add the cathedral". */
     fun adds(heard: String): Boolean = words(heard).any { it in ADD_VERBS } && !words(heard).hasAny(MEAL)
 
+    /**
+     * El sitio que se pide añadir, tal como se dijo: «agrega el Museo Británico al
+     * itinerario» → «museo britanico». Para buscarlo por su nombre si no es de lo
+     * que se ve. `null` si no se nombra nada.
+     */
+    fun addedName(heard: String): String? {
+        val words = words(heard)
+        val at = words.indexOfFirst { it in ADD_VERBS }
+        if (at < 0 || words.hasAny(MEAL)) return null
+        val rest = words.drop(at + 1).toMutableList()
+        // «Agrega este»: no es un nombre, es el que se mira.
+        if (rest.any { it in DEICTIC }) return null
+        // «… al itinerario», «… a mi itinerario», «… to my itinerary».
+        val tail = rest.indexOfFirst { it in ITINERARY_WORDS }
+        if (tail >= 0) {
+            while (rest.size > tail) rest.removeAt(rest.lastIndex)
+            while (rest.isNotEmpty() && rest.last() in LINKS) rest.removeAt(rest.lastIndex)
+        }
+        while (rest.isNotEmpty() && rest.first() in ARTICLES) rest.removeAt(0)
+        return rest.joinToString(" ").takeIf { it.isNotBlank() }
+    }
+
+    /** «Agrega este», «añade este sitio»: el que se está mirando. */
+    fun addsThis(heard: String): Boolean {
+        val words = words(heard)
+        return words.any { it in ADD_VERBS } && words.any { it in DEICTIC } && !words.hasAny(MEAL)
+    }
+
+    private val ITINERARY_WORDS = setOf("itinerario", "itinerary", "itinerari", "recorrido", "percorso", "route", "tour", "lista", "list")
+    private val LINKS = setOf("al", "a", "mi", "el", "to", "my", "the", "all", "il", "mio", "alla", "nel", "en", "in")
+    private val DEICTIC = setOf("este", "esta", "esto", "this", "questo", "questa", "aqui", "here", "qui")
+
     /** "Quita el museo", "togli il castello", "remove the cathedral". */
     fun removes(heard: String): Boolean = words(heard).any { it in REMOVE_VERBS }
 
