@@ -29,6 +29,33 @@ object ScreenRequests {
         }
     }
 
+    /**
+     * «Entra en Londres», «abre Roma», «explora Florencia»: una ciudad que ver en
+     * el mapa. Si se encadena —«abre destinos y entra en Londres»—, vale la última.
+     * `null` si no se nombra una ciudad, o lo nombrado es una pantalla.
+     */
+    fun city(heard: String): String? {
+        val plain = " " + plain(heard) + " "
+        // La última forma de pedirlo que aparezca: «abre destinos y entra en Londres».
+        val at = (CITY_ASKS.mapNotNull { ask -> plain.lastIndexOf(ask).takeIf { it >= 0 }?.let { it to it + ask.length } } +
+            SHOW_STEM.findAll(plain).map { it.range.first to it.range.last + 1 })
+            .maxByOrNull { it.first } ?: return null
+        val rest = plain.substring(at.second).trim().split(' ').filter { it.isNotBlank() }
+            .dropWhile { it in CITY_LINKS }
+            .dropLastWhile { it in CITY_TAIL }
+        if (rest.isEmpty() || rest.size > 3 || rest.any { it in NOT_CITIES }) return null
+        val name = rest.joinToString(" ")
+        // «Muéstrame hoteles en Londres» es una búsqueda, no la ciudad.
+        if (VoiceGrammar.searchCategoryOf(name) != null || VoiceGrammar.searchCategoryOf(plain) != null) return null
+        return name.takeIf { parse(name) == null && name.length >= 3 }
+    }
+
+    fun cityMissing(name: String, language: VoiceLanguage): String = language.say(
+        en = "I can't find $name. Can you say it again?",
+        es = "No encuentro $name. ¿Me lo repites?",
+        it = "Non trovo $name. Me lo ripeti?",
+    )
+
     /** Lo que se dice al llegar: el nombre de la pantalla, para saber dónde se está sin mirarla. */
     fun arrived(target: Target, language: VoiceLanguage): String = when (target) {
         Target.HOME -> language.say(en = "Home.", es = "Inicio.", it = "Inizio.")
@@ -44,6 +71,34 @@ object ScreenRequests {
         Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
             .filter { it.isLetter() || it.isWhitespace() }
             .split(Regex("\\s+")).filter { it.isNotBlank() }.joinToString(" ")
+
+    /** Formas de pedir ver una ciudad; lo que sigue es la ciudad. */
+    private val CITY_ASKS = listOf(
+        " entra en ", " entra a ", " entrar en ", " explora ", " explorar ", " abre ", " abreme ", " mira ", " ver ",
+        " quiero ver ", " quiero conocer ", " quiero visitar ", " conocer ", " visitar ", " vamos a ver ",
+        " que puedo ver en ", " que se puede ver en ", " que ver en ", " que hay que ver en ", " que hay en ", " que hay para ver en ",
+        " que visitar en ", " que hacer en ", " que puedo hacer en ", " que me recomiendas en ", " sitios en ", " lugares en ",
+        " sitios de ", " lugares de ", " sitios para ver en ",
+        " open ", " explore ", " go into ", " show me ", " i want to see ", " what can i see in ", " what to see in ",
+        " what is there in ", " what s in ", " what is in ", " things to do in ", " places in ", " visit ",
+        " apri ", " esplora ", " entra in ", " fammi vedere ", " voglio vedere ", " cosa posso vedere a ", " cosa vedere a ",
+        " cosa c e a ", " cosa c e da vedere a ", " posti a ", " visitare ",
+    )
+
+    /** «Muéstrame», «mústreme», «enséñame»: como los escribe el reconocedor, también pegado a «Sícret»: «secretmuéstrame». */
+    private val SHOW_STEM = Regex("(mu?e?str\\w*|ensen\\w*|mostra\\w*) ")
+
+    /** «… hoy», «… ahora»: no son parte del nombre. */
+    private val CITY_TAIL = setOf("hoy", "ahora", "manana", "today", "now", "tomorrow", "oggi", "adesso", "domani", "por favor", "please")
+
+    private val CITY_LINKS = setOf("la", "el", "ciudad", "de", "the", "city", "of", "citta", "di", "a", "en", "in", "me", "lo", "que", "hay", "algo", "cosas", "sitios", "lugares", "something", "things", "qualcosa")
+    /** Lo que sigue a «abre»/«mira» y no es una ciudad. */
+    private val NOT_CITIES = setOf(
+        "itinerario", "itinerarios", "itinerary", "itineraries", "itinerari", "mapa", "map", "mappa", "ajustes", "settings",
+        "destinos", "destinations", "inicio", "home", "radio", "radius", "lista", "list", "primero", "segundo", "tercero",
+        "este", "esta", "this", "questo", "cerca", "near", "vicino", "hoteles", "restaurantes", "hotels", "restaurants",
+        "los", "las", "guardados", "saved", "cuarto", "quinto", "otro", "otros", "uno", "one", "eso", "that", "aqui", "here", "alrededor", "around", "centro", "center", "centre",
+    )
 
     private val HOME = listOf(
         " al inicio ", " el inicio ", " a inicio ", " la portada ", " pantalla principal ", " pantalla de inicio ", " pagina principal ",

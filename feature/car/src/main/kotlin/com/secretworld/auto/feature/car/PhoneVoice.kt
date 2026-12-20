@@ -78,6 +78,9 @@ class PhoneVoice private constructor(context: Context) {
         /** «Amplía el radio», «hasta 5 kilómetros»: el mapa de alrededor, con otro alcance. */
         data class Radius(val change: RadiusRequests.Change) : Screen
 
+        /** «Entra en Londres»: esa ciudad, en el mapa. */
+        data class City(val name: String) : Screen
+
         /** «Hoteles en Bocagrande»: lo buscado, en el mapa. Se lee de [found]. */
         data object Found : Screen
     }
@@ -118,6 +121,12 @@ class PhoneVoice private constructor(context: Context) {
 
     /** Uno guardado abierto tocando: lo que se diga después que se añada va a él. */
     fun editing(trip: SavedItinerary) = companion.editItinerary(trip)
+
+    /** Un itinerario pedido de viva voz, mientras se arma: para enseñar que se está pensando. */
+    val planning: StateFlow<CarItineraries.Planning?> get() = companion.planning
+
+    /** Se dejó de esperar tocando atrás: no se sigue armando. */
+    fun stopPlanning() = companion.closeQuestion()
 
     /** Los recorridos propuestos de viva voz, mientras se eligen. */
     val routes get() = companion.routes
@@ -225,6 +234,11 @@ class PhoneVoice private constructor(context: Context) {
         RadiusRequests.parse(heard)?.let { change ->
             Log.i(TAG, "«$heard» → radio $change")
             _screens.tryEmit(Screen.Radius(change))
+            return true
+        }
+        ScreenRequests.city(heard)?.let { name ->
+            Log.i(TAG, "«$heard» → ciudad «$name»")
+            _screens.tryEmit(Screen.City(name))
             return true
         }
         val target = ScreenRequests.parse(heard) ?: return false

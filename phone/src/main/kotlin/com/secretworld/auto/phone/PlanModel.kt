@@ -461,6 +461,24 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         feed(DRAFT)
     }
 
+    /**
+     * «Entra en Londres»: la ciudad por su nombre, la primera que da el buscador,
+     * que es la más conocida. Salvo si una de las que salen es donde se está:
+     * desde Cartagena de Colombia, «Cartagena» es esa y no la de España. Con el
+     * país dicho, «Cartagena Colombia», la que da el buscador.
+     */
+    fun findCity(name: String, then: (City?) -> Unit) {
+        viewModelScope.launch {
+            val found = runCatching { cities.find(name) }.getOrNull().orEmpty()
+            val here = if (found.size > 1 && !name.trim().contains(' ')) locate() else null
+            val mine = here?.let { at -> found.filter { at.distanceTo(it.position) < HOME_CITY_METERS }.minByOrNull { at.distanceTo(it.position) } }
+            val city = mine ?: found.firstOrNull()
+            Log.i(TAG, "ciudad «$name»: ${city?.let { "${it.name} (${it.detail}) en ${it.position}" }} de ${found.size}")
+            then(city)
+        }
+    }
+
+
     /** Uno propuesto de viva voz, a la vista antes de guardarlo. */
     fun showSpoken(proposal: ItineraryProposal) {
         touched = false
@@ -624,5 +642,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
         private const val LOCATE_MS = 8_000L
         private const val FRESH_MS = 10 * 60_000L
         private const val SHOWN = 300
+        /** Una ciudad que sale al buscar y está a menos de esto es la de uno. */
+        private const val HOME_CITY_METERS = 60_000.0
     }
 }

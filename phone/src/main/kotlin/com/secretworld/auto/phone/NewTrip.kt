@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.Company
 import com.secretworld.auto.domain.Interest
 import com.secretworld.auto.domain.Place
@@ -317,6 +318,53 @@ private fun Planning(model: PlanModel) {
             )
             Text(
                 if (search.places == 0) stringResource(R.string.new_gathering) else pluralStringResource(R.plurals.new_found, search.places, search.places),
+                Modifier.padding(start = 32.dp, end = 32.dp, top = 14.dp),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/**
+ * Pedido de viva voz, mientras se arma: lo mismo que al pedirlo tocando —la
+ * cerradura, la ciudad detrás y cómo va—, para que se vea que se está pensando.
+ */
+@Composable
+internal fun VoicePlanning(area: String?, position: Coordinates?, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    // Cuánto falta no se sabe: avanza cada vez más despacio y no llega hasta tenerlo.
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { progress.animateTo(0.92f, tween(25_000, easing = LinearOutSlowInEasing)) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).systemBarsPadding(), Alignment.Center) {
+        val lock = minOf(maxHeight * 0.46f, 360.dp)
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = maxHeight * 0.04f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Keyhole({ PEEKING }, 0.dp, Modifier.fillMaxWidth().height(lock)) {
+                Glow()
+                val known = remember(position) { position?.let { at -> Destination.entries.firstOrNull { it.position.distanceTo(at) < NEAR_M } } }
+                if (known != null) DestinationPhoto(known, Modifier.fillMaxSize())
+            }
+            Text(
+                if (area == null) stringResource(R.string.new_planning_here) else stringResource(R.string.new_planning, area),
+                Modifier.padding(start = 32.dp, end = 32.dp, top = 28.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+            )
+            LinearProgressIndicator(
+                progress = { progress.value },
+                Modifier.padding(top = 20.dp).width(240.dp).height(6.dp),
+                color = Gold,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+            Text(
+                stringResource(R.string.new_gathering),
                 Modifier.padding(start = 32.dp, end = 32.dp, top = 14.dp),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -183,6 +184,14 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice
                 }
                 PhoneVoice.Screen.Routes -> if (now != ROUTES) open(ROUTES)
                 PhoneVoice.Screen.Found -> if (now != FOUND) open(FOUND)
+                is PhoneVoice.Screen.City -> model.findCity(asked.name) { city ->
+                    if (city == null) {
+                        voice?.say(ScreenRequests.cityMissing(asked.name, voice.language))
+                    } else {
+                        voice?.say(city.name + ".")
+                        explore(city)
+                    }
+                }
                 is PhoneVoice.Screen.Radius -> {
                     val km = when (val change = asked.change) {
                         is RadiusRequests.Change.To -> RadiusRequests.snap(change.km)
@@ -311,6 +320,15 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice
                         )
                     }
                 }
+            }
+        }
+        // Un itinerario pedido de viva voz, mientras se arma: encima de lo que se vea.
+        voice?.let { listening ->
+            val planning by listening.planning.collectAsState()
+            var last by remember { mutableStateOf(planning) }
+            if (planning != null) last = planning
+            AnimatedVisibility(planning != null, enter = fadeIn(tween(260)), exit = fadeOut(tween(200))) {
+                last?.let { at -> VoicePlanning(at.area, at.position, onBack = listening::stopPlanning) }
             }
         }
     } }

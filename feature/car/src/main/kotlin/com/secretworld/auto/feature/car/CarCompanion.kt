@@ -230,6 +230,7 @@ class CarCompanion(
             }
         },
         driving = driving,
+        locate = { area, here -> locate(area, here) },
     )
 
     /** El itinerario en pantalla: la propuesta o el recorrido en marcha. */
@@ -246,6 +247,9 @@ class CarCompanion(
 
     /** Lo que se pregunta para armar un itinerario, para contestarlo también tocando. */
     val question get() = itineraries.question
+
+    /** Lo que se está armando, mientras se arma. */
+    val planning get() = itineraries.planning
     fun fillItinerary(answer: ItineraryRequest) = itineraries.fill(answer)
     fun closeQuestion() = itineraries.questionClosed()
     fun startSaved(index: Int) = itineraries.startSaved(index)

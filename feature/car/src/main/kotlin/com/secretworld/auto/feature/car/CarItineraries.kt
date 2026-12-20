@@ -14,6 +14,7 @@ import com.secretworld.auto.core.data.TourStore
 import com.secretworld.auto.core.data.TravellerProfiles
 import com.secretworld.auto.domain.Company
 import com.secretworld.auto.domain.ConversationMemory
+import com.secretworld.auto.domain.Area
 import com.secretworld.auto.domain.Coordinates
 import com.secretworld.auto.domain.ItineraryConversation
 import com.secretworld.auto.domain.ItineraryDesigner
@@ -39,6 +40,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalTime
@@ -69,6 +73,8 @@ class CarItineraries internal constructor(
     private val onTour: (List<Place>?) -> Unit,
     /** Si hay coche. Sin él —la app del móvil sola— no se empiezan recorridos. */
     private val driving: Boolean = true,
+    /** Dónde está una zona dicha: un barrio de por aquí o, si no lo hay, una ciudad de cualquier parte. */
+    private val locate: suspend (String, Coordinates) -> Area? = { _, _ -> null },
 ) {
 
     /** Lo que hace falta del resto de la app: hablar, escuchar y el navegador. */
@@ -117,6 +123,15 @@ class CarItineraries internal constructor(
 
     private val _question = MutableStateFlow<Question?>(null)
     val question: StateFlow<Question?> = _question.asStateFlow()
+
+    /** Mientras se arma uno: dónde —la zona dicha o alrededor— y, ya encontrada, en qué punto. */
+    data class Planning(val area: String?, val position: Coordinates?)
+
+    private val _planningAt = MutableStateFlow(Planning(null, null))
+
+    /** Lo que se está armando, solo mientras se arma: el móvil lo enseña para que se vea que se piensa. */
+    val planning: StateFlow<Planning?> = combine(_question, _planningAt) { question, at -> at.takeIf { question == Question.PLANNING } }
+        .stateIn(scope, SharingStarted.Eagerly, null)
 
     private val _library = MutableStateFlow<List<SavedItinerary>?>(null)
 
@@ -611,20 +626,23 @@ class CarItineraries internal constructor(
         planJob?.cancel()
         // Uno nuevo: al confirmarlo se guarda aparte, no encima del que se viera antes.
         editingId = null
+        _planningAt.value = Planning(request.area?.replaceFirstChar { it.uppercase() }, null)
         _question.value = Question.PLANNING
         _routes.value = null
         planJob = scope.launch {
             val started = SystemClock.elapsedRealtime()
             val from = request.area?.let { name ->
-                val area = runCatching { areas.locate(name, here(), language) }.getOrNull()
+                val area = runCatching { locate(name, here()) }.getOrNull()
                 if (area == null) {
                     conversation.reset()
                     _question.value = null
                     if (online()) voice.ask(Phrasebook.itineraryAreaNotFound(c, name.replaceFirstChar { it.uppercase() })) else voice.say(Phrasebook.offline(c))
                     return@launch
                 }
+                _planningAt.value = Planning(area.name, area.position)
                 area.position
             } ?: here()
+            _planningAt.value = _planningAt.value.copy(position = from)
             asked = request to from
             // Lo concreto («castillos») no es una idea de las de aquí: eso lo busca el otro.
             val made = if (request.mentions.isEmpty()) routesFor(from, request) else emptyList()
