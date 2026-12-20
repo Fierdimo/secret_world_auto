@@ -314,7 +314,7 @@ internal suspend fun PagerState.reach(page: Int) {
  * cómo empieza su historia.
  */
 @Composable
-internal fun PlaceCard(place: Place, fact: String?, color: Color = Gold, food: Boolean = false, onOpen: () -> Unit) {
+internal fun PlaceCard(place: Place, fact: String?, color: Color = Gold, food: Boolean = false, tile: Int? = if (food) R.drawable.ic_food else null, onOpen: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -327,11 +327,11 @@ internal fun PlaceCard(place: Place, fact: String?, color: Color = Gold, food: B
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         val picture = Modifier.fillMaxHeight().aspectRatio(0.86f).clip(RoundedCornerShape(12.dp))
-        if (food) IconTile(R.drawable.ic_food, picture) else Photo(place, CARD_PX, picture)
+        if (tile != null) IconTile(tile, picture) else Photo(place, CARD_PX, picture)
         Column(Modifier.weight(1f).padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             fact?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = color) }
             Text(place.name.trim(), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            (place.summary?.takeIf { it.isNotBlank() } ?: place.address?.takeIf { food })?.let {
+            (place.summary?.takeIf { it.isNotBlank() } ?: place.address?.takeIf { tile != null })?.let {
                 Text(it.trim(), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
         }

@@ -111,6 +111,9 @@ class CarCompanion(
         /** Los sitios de alrededor, para elegir una parada. */
         fun pickStop()
         fun listenAgain()
+
+        /** «¿Qué hay cerca?»: en el móvil, el mapa de lo de alrededor. En el coche ya se ve. */
+        fun nearby() = Unit
     }
 
     var actions: Actions? = null
@@ -386,6 +389,9 @@ class CarCompanion(
         }
     }
 
+    /** Cuántos de alrededor se han dicho, si es lo último que se dijo: «dime más» sigue desde ahí. */
+    private var nearbyTold = 0
+
     /** Lo que se buscaba en una zona que no se encontró: lo siguiente que se diga puede ser la zona, dicha de otra forma. */
     private var areaMissed: Pair<String, String?>? = null
 
@@ -466,6 +472,21 @@ class CarCompanion(
                 return
             }
         }
+        // «Dime más» justo tras lo de alrededor: los tres siguientes.
+        val told = nearbyTold
+        nearbyTold = 0
+        if (told > 0 && MORE_PLACES.containsMatchIn(order) && !TELLING.containsMatchIn(order) && order.trim().split(Regex("\\s+")).size <= MORE_WORDS) {
+            val next = _nearby.value.drop(told).take(LISTED)
+            // Se recuerdan todos los dichos: «el cuarto» es el cuarto de la lista entera.
+            memory.listed(_nearby.value.take(told + next.size))
+            if (next.isNotEmpty()) nearbyTold = told + next.size
+            val c = Phrasebook.Context(state.value.position, _nearby.value, memory, language, driving)
+            val reply = Phrasebook.nearbyMore(c, next, left = _nearby.value.size - told - next.size)
+            ask(reply)
+            Log.i(TAG, "«$order» → más de alrededor · «$reply»")
+            memory.remember(order, reply)
+            return
+        }
         val started = SystemClock.elapsedRealtime()
         // Antes que como una orden suelta, puede ser la respuesta a algo del
         // itinerario: "el segundo" con los guardados delante, "sí" a seguir.
@@ -522,7 +543,9 @@ class CarCompanion(
             VoiceCommand.WhatIsNearby -> {
                 val near = _nearby.value.take(LISTED)
                 memory.listed(near)
-                val reply = said ?: if (near.isEmpty()) Phrasebook.nothingNearby(c) else Phrasebook.nearby(c, near)
+                nearbyTold = near.size
+                actions?.nearby()
+                val reply = said ?: if (near.isEmpty()) Phrasebook.nothingNearby(c) else Phrasebook.nearby(c, near, total = _nearby.value.size)
                 if (near.isEmpty()) say(reply) else ask(reply)
             }
 
@@ -762,6 +785,13 @@ class CarCompanion(
 
         /** Lo que se enumera de viva voz: más no se recuerda conduciendo. */
         const val LISTED = 3
+
+        /** «Dime más», «los siguientes», «otros»: corto, para no tomar una orden por esto. */
+        val MORE_PLACES = Regex("(?i)\\b(m[aá]s|siguientes|otros|sigue|more|next|others|altri|ancora|prossimi)\\b")
+        const val MORE_WORDS = 5
+
+        /** «Cuéntame más del convento» es la historia, no más sitios. */
+        val TELLING = Regex("(?i)(cuent|cont[aá]|tell|raccont|habla|parla)")
 
         /** De lo buscado, cuántos se dicen en voz alta: la lista enseña más. */
         const val SEARCH_SPOKEN = 3

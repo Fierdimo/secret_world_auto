@@ -53,8 +53,16 @@ object Phrasebook {
     )
 
     /** Enumera y pregunta: lo que hace que "el segundo" signifique algo después. */
-    fun nearby(c: Context, listed: List<Place>): String {
+    fun nearby(c: Context, listed: List<Place>, total: Int = listed.size): String {
         val list = joined(c, listed.map { named(it, c.here, c.language) })
+        // Hay más de los que se dicen: cuántos, y que se pueden oír los siguientes.
+        if (total > listed.size) {
+            return c.say(
+                en = "There are $total places near you. The closest: $list. Want to hear about one, or shall I tell you more?",
+                es = "Tienes $total sitios cerca. Los más cercanos: $list. ¿Te cuento alguno, o te digo más?",
+                it = "Ci sono $total posti vicino a te. I più vicini: $list. Te ne racconto uno, o te ne dico altri?",
+            )
+        }
         val opening = pick(
             c,
             c.say(
@@ -72,6 +80,25 @@ object Phrasebook {
             ),
         )
         return "$opening$list. $ask"
+    }
+
+    /** Los siguientes de alrededor, tras «dime más». [left], los que aún quedan después de estos. */
+    fun nearbyMore(c: Context, listed: List<Place>, left: Int): String {
+        if (listed.isEmpty()) return c.say(
+            en = "That's all there is nearby. Want to hear about one of them?",
+            es = "No hay más cerca. ¿Te cuento alguno de los que te dije?",
+            it = "Qui vicino non c'è altro. Te ne racconto uno di quelli?",
+        )
+        val list = joined(c, listed.map { named(it, c.here, c.language) })
+        return if (left > 0) c.say(
+            en = "Next: $list. Want to hear about one, or more?",
+            es = "Después: $list. ¿Te cuento alguno, o te digo más?",
+            it = "Poi: $list. Te ne racconto uno, o altri?",
+        ) else c.say(
+            en = "And last: $list. Want to hear about one?",
+            es = "Y por último: $list. ¿Te cuento alguno?",
+            it = "E per ultimi: $list. Te ne racconto uno?",
+        )
     }
 
     /** Cuando la historia no está preparada: se avisa, que la espera con aviso no es espera. */

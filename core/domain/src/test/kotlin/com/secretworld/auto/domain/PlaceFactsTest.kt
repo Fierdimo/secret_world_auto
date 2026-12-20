@@ -28,4 +28,14 @@ class PlaceFactsTest {
         val said = Phrasebook.found(c, "hoteles", listOf(hotel("c", 1500.0, "stars" to "4")), area = "Bocagrande")
         assert("Hotel c, de 4 estrellas" in said && "minuto" !in said) { said }
     }
+
+    @Test
+    fun `alrededor se dice cuantos hay y se ofrecen mas`() {
+        val c = Phrasebook.Context(center, emptyList(), ConversationMemory(), VoiceLanguage.SPANISH)
+        val three = listOf(hotel("a", 100.0), hotel("b", 200.0), hotel("c", 300.0))
+        val said = Phrasebook.nearby(c, three, total = 12)
+        assert("12 sitios" in said && "más" in said) { said }
+        assert("por último" in Phrasebook.nearbyMore(c, three, left = 0)) 
+        assert("No hay más" in Phrasebook.nearbyMore(c, emptyList(), left = 0))
+    }
 }

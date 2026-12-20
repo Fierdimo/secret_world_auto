@@ -12,6 +12,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.secretworld.auto.domain.Place
+import com.secretworld.auto.domain.RadiusRequests
 import com.secretworld.auto.domain.ScreenRequests
 import com.secretworld.auto.feature.voice.NarrationController
 import kotlinx.coroutines.CoroutineScope
@@ -64,10 +65,30 @@ class PhoneVoice private constructor(context: Context) {
 
         /** «Ve al inicio», «atrás», «abre los ajustes». */
         data class Go(val target: ScreenRequests.Target) : Screen
+
+        /** «Amplía el radio», «hasta 5 kilómetros»: el mapa de alrededor, con otro alcance. */
+        data class Radius(val change: RadiusRequests.Change) : Screen
+
+        /** «Hoteles en Bocagrande»: lo buscado, en el mapa. Se lee de [found]. */
+        data object Found : Screen
     }
 
     private val _screens = MutableSharedFlow<Screen>(extraBufferCapacity = 4)
     val screens: SharedFlow<Screen> = _screens.asSharedFlow()
+
+    /** Lo buscado de viva voz, mientras se ve: qué, dónde y lo encontrado. */
+    val found: StateFlow<CarCompanion.Found?> get() = companion.found
+
+    /** Dónde se está, para medir lo buscado cerca. */
+    val here get() = companion.state.value.position
+
+    /** Lo dice con la voz de la app: lo que contesta la pantalla. */
+    fun say(text: String) = companion.narration.say(text)
+
+    val language get() = companion.language
+
+    /** Se cerró el mapa de lo buscado tocando. */
+    fun closeFound() = companion.closeFound()
 
     /** Se dejó la lista de guardados tocando: la voz ya no está eligiendo entre ellos. */
     fun tripsClosed() {
@@ -92,6 +113,9 @@ class PhoneVoice private constructor(context: Context) {
             companion.savedItineraries.map { it != null }.distinctUntilChanged().collect { if (it) _screens.emit(Screen.Trips) }
         }
         scope.launch {
+            companion.found.map { it?.title }.distinctUntilChanged().collect { if (it != null) _screens.emit(Screen.Found) }
+        }
+        scope.launch {
             companion.itinerary.map { view -> view?.proposal?.stops?.map { it.id } }.distinctUntilChanged()
                 .collect { stops -> if (stops != null) _screens.emit(Screen.Trip(stops)) }
         }
@@ -112,6 +136,9 @@ class PhoneVoice private constructor(context: Context) {
 
             override fun pickStop() = Unit
             override fun listenAgain() = voice.listenNow()
+            override fun nearby() {
+                _screens.tryEmit(Screen.Go(ScreenRequests.Target.NEAR))
+            }
         }
     }
 
@@ -146,6 +173,11 @@ class PhoneVoice private constructor(context: Context) {
 
     /** Si lo oído es moverse de pantalla: se mueve y dice a dónde. */
     private fun go(heard: String): Boolean {
+        RadiusRequests.parse(heard)?.let { change ->
+            Log.i(TAG, "«$heard» → radio $change")
+            _screens.tryEmit(Screen.Radius(change))
+            return true
+        }
         val target = ScreenRequests.parse(heard) ?: return false
         Log.i(TAG, "«$heard» → pantalla $target")
         if (target == ScreenRequests.Target.HOME || target == ScreenRequests.Target.BACK) tripsClosed()

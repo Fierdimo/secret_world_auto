@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import com.secretworld.auto.feature.car.PhoneVoice
 import com.secretworld.auto.domain.ScreenRequests
+import com.secretworld.auto.domain.RadiusRequests
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -90,6 +91,7 @@ private const val SEARCH = "search"
 private const val MAP = "map"
 private const val NEW = "new"
 private const val OPTIONS = "options"
+private const val FOUND = "found"
 
 /** Las secciones y lo que se abre desde ellas: entran de lado. Un itinerario se abre con su cerradura. */
 private val PAGES = setOf(HOME, SETTINGS, CAR, TRIPS, CITIES, SEARCH, MAP, NEW, OPTIONS)
@@ -151,6 +153,18 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice
                 PhoneVoice.Screen.Trips -> if (now != TRIPS) open(TRIPS)
                 is PhoneVoice.Screen.Trip -> saved.firstOrNull { trip -> trip.proposal.stops.map { it.id } == asked.stops }
                     ?.let { trip -> if (now != trip.id) open(trip.id) }
+                PhoneVoice.Screen.Found -> if (now != FOUND) open(FOUND)
+                is PhoneVoice.Screen.Radius -> {
+                    val km = when (val change = asked.change) {
+                        is RadiusRequests.Change.To -> RadiusRequests.snap(change.km)
+                        RadiusRequests.Change.Wider -> RadiusRequests.wider(model.radiusKm)
+                        RadiusRequests.Change.Narrower -> RadiusRequests.narrower(model.radiusKm)
+                    }
+                    model.reach(km)
+                    voice?.say(RadiusRequests.changed(km, voice.language))
+                    // Se ve en el mapa de alrededor: si no se estaba en él, se abre.
+                    if (now != MAP) { if (model.canLocate) explore(null) else onAllow() }
+                }
                 is PhoneVoice.Screen.Go -> when (asked.target) {
                     ScreenRequests.Target.HOME -> if (now != HOME) {
                         forward = false
@@ -159,7 +173,7 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice
                     ScreenRequests.Target.BACK -> back()
                     ScreenRequests.Target.TRIPS -> if (now != TRIPS) open(TRIPS)
                     ScreenRequests.Target.DESTINATIONS -> if (now != CITIES) open(CITIES)
-                    ScreenRequests.Target.NEAR -> if (now != MAP) { if (model.canLocate) explore(null) else onAllow() }
+                    ScreenRequests.Target.NEAR -> if (now != MAP || model.exploring != null) { if (model.canLocate) explore(null) else onAllow() }
                     ScreenRequests.Target.SETTINGS -> if (now != SETTINGS) open(SETTINGS)
                     ScreenRequests.Target.CAR -> if (now != CAR) open(CAR)
                 }
@@ -218,6 +232,13 @@ internal fun Home(model: PlanModel, permits: Permits, onAllow: () -> Unit, voice
                         back()
                     },
                 )
+                FOUND -> voice?.let { listening ->
+                    FoundMap(listening, onBack = {
+                        listening.closeFound()
+                        // Mientras sale la pantalla, cerrar la búsqueda la vuelve a llamar: una vez basta.
+                        if (path.last() == FOUND) back()
+                    })
+                }
                 NEW -> NewTrip(model, onDraft = { if (path.last() == NEW) swap(DRAFT) }, onOptions = { if (path.last() == NEW) open(OPTIONS) }, onBack = back)
                 OPTIONS -> {
                     // Android cerró la app por detrás: lo propuesto ya no está, se vuelve a pedir.

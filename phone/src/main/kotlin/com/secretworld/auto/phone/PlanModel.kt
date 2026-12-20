@@ -603,7 +603,7 @@ internal class PlanModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         /** Los mismos pasos que en la app de Secret World. */
-        val RADII_KM = listOf(1, 2, 3, 5, 10, 15, 25, 50, 100, 200, 300)
+        val RADII_KM = com.secretworld.auto.domain.RadiusRequests.STEPS
         private const val DEFAULT_RADIUS_KM = 50
         private const val TAG = "SWExplore"
         private const val RADIUS = "radius_km"
